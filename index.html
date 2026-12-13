@@ -132,7 +132,13 @@
     .app-footer b { color: var(--text); }
     .app-footer a { color: var(--accent); text-decoration: underline; }
     .archive-info { margin-top: 7px; font-size: 11px; line-height: 1.7; overflow-wrap: anywhere; }
+    .archive-browser { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 3px 6px; }
     #browserId { font-family: var(--mono); user-select: all; }
+    .archive-info .archive-link {
+      padding: 2px 8px; border-radius: 6px; color: var(--text); text-decoration: none;
+      font-weight: 600; white-space: nowrap; line-height: 18px;
+    }
+    .archive-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     #archiveStatus.warning { color: var(--yellow); }
     #archiveRetry { padding: 2px 5px; width: auto; font-size: inherit; color: var(--text); background: none; text-decoration: underline; }
     #archiveRetry[hidden] { display: none; }
@@ -413,6 +419,10 @@
       .race-header { flex-direction: column; align-items: stretch; text-align: center; }
       .race-controls { justify-content: center; }
     }
+    @media (max-width: 460px) {
+      .app-footer { padding-inline: 0; }
+      .archive-browser .id-label { flex-basis: 100%; }
+    }
   </style>
 </head>
 <body>
@@ -596,7 +606,12 @@
       Автор: <b>Rai220</b> &nbsp;|&nbsp; Лицензия: <b>MIT</b> &nbsp;|&nbsp;
       <a href="https://github.com/Rai220/virage-race" target="_blank" rel="noopener">GitHub</a>
       <div class="archive-info" title="После остановки гонки на сервер передаются ID браузера, участники, проезды и результаты.">
-        ID браузера <span id="browserId">…</span><br>
+        <div class="archive-browser">
+          <span class="id-label">ID браузера</span>
+          <span id="browserId">…</span>
+          <a class="btn-secondary archive-link" href="admin/" target="_blank" rel="noopener noreferrer"
+             title="Открыть архив заездов в новой вкладке">Все заезды</a>
+        </div>
         <span id="archiveStatus" role="status"></span>
         <button type="button" id="archiveRetry" hidden>Повторить отправку</button>
       </div>

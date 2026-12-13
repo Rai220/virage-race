@@ -260,6 +260,23 @@ def test_browser_ids_tabs_and_contexts(running, chromium):
     assert not requests
 
 
+def test_archive_link_keeps_race_open(running):
+    page, _, requests, _ = running
+    page.evaluate("launchRace()")
+    link = page.get_by_role("link", name="Все заезды")
+    expect(page.locator("#browserId + a")).to_have_text("Все заезды")
+    with page.context.expect_page() as opened:
+        link.click()
+    archive = opened.value
+    expect(archive).to_have_url(URL + "admin/")
+    expect(archive.locator("#password")).to_be_visible()
+    expect(archive.locator("#dashboard")).to_be_hidden()
+    expect(page.locator("#raceStopBtn")).to_be_visible()
+    assert page.evaluate("raceActive")
+    assert not requests
+    archive.close()
+
+
 def test_blocked_storage_and_503(running):
     page, _, requests, _ = running
     page.add_init_script("""
