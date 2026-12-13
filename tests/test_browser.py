@@ -281,3 +281,61 @@ def test_blocked_storage_and_503(running):
     page.locator("#cdCancel").click()
     assert len(requests) == 1
     expect(page.locator("#raceStartBtn")).to_be_enabled()
+
+
+def test_decoder_controls_and_back_to_back_races(running):
+    page, db, requests, _ = running
+    # Only the CP2110 is simulated. Exercise connect, countdown, fragmented HID frames,
+    # operator controls and a second finish while the server is still answering.
+    page.add_init_script("""
+        const device = Object.assign(new EventTarget(), {
+            opened: false, productName: 'CP2110 test', vendorId: 0x10c4, productId: 0x86b9,
+            async open() {this.opened = true;},
+            async close() {this.opened = false;},
+            reports: [],
+            async sendFeatureReport(id,data) {this.reports.push([id,...data]);}
+        });
+        const hid = Object.assign(new EventTarget(), {async requestDevice() {return [device];}});
+        Object.defineProperty(navigator, 'hid', {value: hid});
+        window.sendFrame = (tid,tick) => {
+            const frame = new Uint8Array([13,0,132,tid,tid>>8,0,0,tick,tick>>8,tick>>16,tick>>24,0,0]);
+            for (const fragment of [frame.slice(0,6),frame.slice(6)]) {
+                const event = Object.assign(new Event('inputreport'), {
+                    reportId:fragment.length, data:new DataView(fragment.buffer)
+                });
+                device.dispatchEvent(event);
+            }
+        };
+    """)
+    page.reload()
+    page.locator("#connectBtn").click()
+    expect(page.locator("#statusText")).to_have_text("Подключено")
+    assert page.evaluate("hidDevice.reports.map(r=>r[0])") == [0x50, 0x41]
+    page.locator("#raceDuration").fill("0")
+    page.get_by_role("button", name="Старт").click()
+    expect(page.locator("#raceStopBtn")).to_be_visible(timeout=10000)
+    page.evaluate("sendFrame(312,1000)")
+    page.locator("#regNameInput").fill("Ира")
+    page.locator("#regSaveBtn").click()
+    page.evaluate("sendFrame(312,5000)")
+    assert not requests
+    held = []
+    page.route("**/api/v1/races", lambda route: held.append(route), times=1)
+    with page.expect_request("**/api/v1/races"):
+        page.get_by_role("button", name="Конец гонки").click()
+    expect(page.locator("#raceReportBtn")).to_be_visible()
+    page.locator("#raceResetBtn").click()
+    page.evaluate("launchRace(); sendFrame(312,9000);sendFrame(312,13000);")
+    page.get_by_role("button", name="Конец гонки").click()
+    expect(page.locator("#archiveStatus")).to_contain_text("Ожидают отправки")
+    assert len(held) == 1
+    held[0].continue_()
+    expect(page.locator("#archiveStatus")).to_have_text("Результаты сохранены")
+    assert len(requests) == 2
+    assert db.execute("SELECT count(*) FROM races").fetchone()[0] == 2
+    assert [tuple(row) for row in db.execute("SELECT tid,name,laps,best_ms FROM results")] == [
+        (312, "Ира", 1, 4000),
+        (312, "Ира", 1, 4000),
+    ]
+    page.locator("#connectBtn").click()
+    expect(page.locator("#statusText")).to_have_text("Отключено")

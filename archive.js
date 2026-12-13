@@ -25,7 +25,7 @@ window.raceArchive = (() => {
     const warning = !db || memory.size > 0;
     const label = warning ? 'Временное хранение до закрытия вкладки. ' : '';
     status.textContent = label + (message || (pending ? 'Ожидают отправки — ' + pending :
-      api ? 'Заезд отправляется на сервер по кнопке «Стоп»' : 'Локальный режим'));
+      api ? 'Заезд отправляется на сервер по кнопке «Конец гонки»' : 'Локальный режим'));
     status.classList.toggle('warning', warning || !!pending);
     retry.hidden = !api || !pending || sending || racing;
   }

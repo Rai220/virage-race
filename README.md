@@ -13,7 +13,7 @@ Single-page WebHID app for reading RC transponder passings from CP2110-based dec
 - Tracks race state: start, stop, reset.
 - Calculates lap metrics per transponder (laps count, last lap, best lap, average lap, total time).
 - Stores transponder names in browser local storage.
-- Archives each nonempty race when the operator presses Stop, without requiring user accounts.
+- Archives each nonempty race when the operator presses “Конец гонки” (End race), without requiring user accounts.
 - Includes raw log and hex dump views for diagnostics.
 
 ## Supported devices
@@ -43,7 +43,7 @@ Single-page WebHID app for reading RC transponder passings from CP2110-based dec
 
 The footer shows a random ID stored in IndexedDB for this browser profile. Drivers are identified by transponder and name. Clearing site data changes the ID and discards any unsent finishes.
 
-Timing runs locally. Press **Stop** to put the completed race into the local queue and submit it in one request. Each finish includes the browser ID, settings, pauses, names, transponder IDs, crossings, lap times and standings. Practice crossings and raw HID logs stay local. If the server is down, continue timing and exporting results. Retry from the footer or finish another race in the same browser. If browser storage is unavailable, keep the tab open until the upload is acknowledged.
+Timing runs locally. Press **Конец гонки** (End race) to put the completed race into the local queue and submit it in one request. Each finish includes the browser ID, settings, pauses, names, transponder IDs, crossings, lap times and standings. Practice crossings and raw HID logs stay local. If the server is down, continue timing and exporting results. Retry from the footer or finish another race in the same browser. If browser storage is unavailable, keep the tab open until the upload is acknowledged.
 
 The archive supports date, start mode, browser ID, driver and transponder filters, race details and CSV downloads. Displayed times use the administrator's timezone. CSV timestamps are in UTC and durations are in milliseconds.
 

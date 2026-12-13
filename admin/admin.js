@@ -170,7 +170,7 @@
       const empty = node('div', null, 'empty');
       const filtered = Object.values(filters).some(Boolean);
       empty.append(node('strong', filtered ? 'Ничего не найдено' : 'Здесь появятся результаты'),
-        filtered ? 'Попробуйте изменить фильтры.' : 'Завершите гонку кнопкой «Стоп» в приложении.');
+        filtered ? 'Попробуйте изменить фильтры.' : 'Завершите гонку кнопкой «Конец гонки» в приложении.');
       $('rows').replaceChildren(empty);
     } else if (tab === 'races') {
       $('rows').replaceChildren(table(
