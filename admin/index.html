@@ -8,9 +8,9 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://rai220--virage-race.eu-west.modal.run; base-uri 'none'; object-src 'none'; form-action 'none'">
   <title>Архив заездов · Virage Race</title>
   <link rel="icon" href="../logo.png">
-  <link rel="stylesheet" href="admin.css">
+  <link rel="stylesheet" href="admin.css?v=2">
   <script src="../api-config.js" defer></script>
-  <script src="admin.js" defer></script>
+  <script src="admin.js?v=2" defer></script>
 </head>
 <body>
   <main>
@@ -37,7 +37,7 @@
         <label>Режим старта<select id="mode">
           <option value="">Любой</option><option value="mass">Массовый</option><option value="staggered">Раздельный</option>
         </select></label>
-        <label>ID браузера<input id="browser" maxlength="36" spellcheck="false" placeholder="Весь или часть ID"></label>
+        <label>Браузер<input id="browser" maxlength="64" spellcheck="false" placeholder="Имя или ID"></label>
         <label>Участник<input id="driver" maxlength="120" placeholder="Имя или № чипа"></label>
         <div class="row actions">
           <button type="submit" class="primary" id="apply">Показать</button>
@@ -52,8 +52,16 @@
             <button data-tab="results" aria-pressed="false">Результаты</button>
             <button data-tab="drivers" aria-pressed="false">Участники</button>
             <button data-tab="passings" aria-pressed="false">Проезды</button>
+            <button data-tab="browsers" aria-pressed="false">Браузеры</button>
           </nav>
-          <button id="csv" disabled>Скачать CSV</button>
+          <div class="row tools">
+            <select id="scope" form="filters" aria-label="Какие заезды показать">
+              <option value="">Все заезды</option>
+              <option value="real">Без тестовых</option>
+              <option value="demo">Только тестовые</option>
+            </select>
+            <button id="csv" disabled>Скачать CSV</button>
+          </div>
         </div>
         <p id="notice" role="status"></p>
         <div id="rows"></div>
@@ -68,6 +76,19 @@
         <button id="close" aria-label="Закрыть">Закрыть</button>
       </div>
       <div id="run"></div>
+    </dialog>
+    <dialog id="nameDialog" aria-labelledby="nameTitle">
+      <form id="nameForm">
+        <h2 id="nameTitle">Имя браузера</h2>
+        <div id="nameId" class="mono"></div>
+        <label>Название<input id="browserName" maxlength="64" autocomplete="off" placeholder="Например, ноутбук судьи"></label>
+        <small>Имя будет видно в архиве для всех заездов этого браузера. Оставьте поле пустым, чтобы убрать имя.</small>
+        <p id="nameError" role="alert" class="error"></p>
+        <div class="row">
+          <button type="button" id="nameCancel">Отмена</button>
+          <button class="primary" id="nameSave">Сохранить</button>
+        </div>
+      </form>
     </dialog>
   </main>
 </body>

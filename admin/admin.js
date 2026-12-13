@@ -71,6 +71,8 @@
     tab = 'races';
     filters = {};
     downloading = false;
+    $('nameDialog').close();
+    $('nameId').textContent = $('browserName').value = '';
     $('detail').close();
     $('dashboard').hidden = $('logout').hidden = true;
     $('gate').hidden = $('back').hidden = false;
@@ -95,6 +97,8 @@
       if (response.status === 401 && action === 'login') throw new Error('Неверный пароль.');
       if (response.status === 401 && bearer === token) logout('Сессия истекла. Войдите снова.');
       if (response.status === 429) throw new Error('Слишком много попыток. Повторите через минуту.');
+      if (action === 'browser-name' && response.status === 400) throw new Error('Введите до 64 печатных символов.');
+      if (action === 'browser-name' && response.status === 404) throw new Error('Браузер не найден.');
       if (response.status === 400) throw new Error('Проверьте даты и ID браузера.');
       if (!response.ok) throw new Error('Сервер недоступен. Повторите позже.');
       const data = await response.json();
@@ -135,6 +139,7 @@
   function readFilters() {
     const values = {
       mode: $('mode').value, browser: $('browser').value.trim(), driver: $('driver').value.trim(),
+      scope: $('scope').value,
     };
     if ($('from').value) values.from = new Date($('from').value + 'T00:00:00').getTime();
     if ($('to').value) {
@@ -144,14 +149,58 @@
     return values;
   }
 
-  function browserLink(id) {
-    const link = button(id.slice(0, 8) + '…', () => {
+  function browserLink(row) {
+    const id = row.browser_id;
+    const wrap = node('div', null, 'browser-cell');
+    const shortId = id.slice(0, 8) + '…';
+    const link = button(row.browser_name || shortId, () => {
       $('browser').value = id;
+      if (tab === 'browsers') tab = 'races';
       apply();
-    }, 'link mono');
+    }, row.browser_name ? 'link' : 'link mono');
     link.title = 'Показать только этот браузер · ' + id;
-    return link;
+    wrap.append(link);
+    if (row.is_demo) wrap.append(node('span', 'Тест', 'demo'));
+    if (row.browser_name && tab !== 'browsers') wrap.append(node('small', shortId, 'short-id'));
+    return wrap;
   }
+
+  let editing;
+  function nameButton(row, onSaved) {
+    const launch = button(row.browser_name ? 'Переименовать' : 'Дать имя', () => {
+      editing = {row, onSaved};
+      $('nameError').textContent = '';
+      $('nameId').textContent = row.browser_id;
+      $('browserName').value = row.browser_name || '';
+      $('nameDialog').showModal();
+      $('browserName').select();
+    }, 'edit-name');
+    return launch;
+  }
+  $('nameCancel').onclick = () => $('nameDialog').close();
+  $('nameDialog').onclose = () => { editing = null; };
+  $('nameForm').onsubmit = async e => {
+    e.preventDefault();
+    if (!editing || $('nameSave').disabled) return;
+    const {row, onSaved} = editing;
+    $('nameSave').disabled = true;
+    $('nameError').textContent = '';
+    try {
+      const updated = await api('browser-name', {browser_id: row.browser_id, name: $('browserName').value.trim()});
+      if (!token) return;
+      // Keep the edited browser in view when the filter contained its previous name.
+      if (filters.browser && !row.browser_id.includes(filters.browser.toLowerCase()) &&
+          !updated.browser_name.toLowerCase().includes(filters.browser.toLowerCase())) {
+        filters.browser = $('browser').value = row.browser_id;
+      }
+      row.browser_name = updated.browser_name;
+      if (editing?.row === row) $('nameDialog').close();
+      if ($('detail').open && onSaved) onSaved();
+      load(offset);
+    } catch (err) {
+      if (editing?.row === row) $('nameError').textContent = err.message;
+    } finally { $('nameSave').disabled = false; }
+  };
 
   function metric(value, label) {
     const block = node('div', null, 'metric');
@@ -175,12 +224,12 @@
     } else if (tab === 'races') {
       $('rows').replaceChildren(table(
         ['Старт', 'Браузер', 'Режим', 'Время', 'Чипов', 'Проездов', 'Лучший круг', 'Первое место'],
-        data.rows.map(r => [raceLink(r), browserLink(r.browser_id), mode(r.mode), time(r.elapsed_ms),
+        data.rows.map(r => [raceLink(r), browserLink(r), mode(r.mode), time(r.elapsed_ms),
           r.drivers, r.passings, node('span', time(r.best_ms), 'fast'), r.winner ? r.winner + ' · ' + r.winner_laps : '—'])));
     } else if (tab === 'results') {
       $('rows').replaceChildren(table(
         ['Заезд', 'Браузер', 'Место', 'Участник', 'Чип', 'Круги', 'Лучший', 'Средний', '3 подряд', 'Общее'],
-        data.rows.map(r => [raceLink(r), browserLink(r.browser_id), r.position, r.driver, '#' + r.tid,
+        data.rows.map(r => [raceLink(r), browserLink(r), r.position, r.driver, '#' + r.tid,
           r.laps, node('span', time(r.best_ms), 'fast'), time(r.avg_ms), time(r.best3_ms), time(r.total_ms)])));
     } else if (tab === 'drivers') {
       $('rows').replaceChildren(table(
@@ -189,12 +238,17 @@
           $('driver').value = '#' + r.tid;
           $('browser').value = r.browser_id;
           tab = 'races'; apply();
-        }), '#' + r.tid, browserLink(r.browser_id), r.races, r.passings, r.laps,
+        }), '#' + r.tid, browserLink(r), r.races, r.passings, r.laps,
         node('span', time(r.best_ms), 'fast'), time(r.avg_ms), date(r.last_at)])));
+    } else if (tab === 'browsers') {
+      $('rows').replaceChildren(table(
+        ['Браузер', 'ID браузера', 'Заезды', 'Чипов', 'Проезды', 'Последний старт', 'Имя'],
+        data.rows.map(r => [browserLink(r), node('span', r.browser_id, 'full-id'), r.races,
+          r.transponders, r.passings, date(r.last_at), nameButton(r)])));
     } else {
       $('rows').replaceChildren(table(
         ['Заезд', 'Время проезда', 'Браузер', 'Участник', 'Чип', 'Зачёт', 'Круг', 'Время круга'],
-        data.rows.map(r => [raceLink(r), date(r.at, true), browserLink(r.browser_id), r.driver, '#' + r.tid,
+        data.rows.map(r => [raceLink(r), date(r.at, true), browserLink(r), r.driver, '#' + r.tid,
           statuses[r.status], r.lap_no || '—', time(r.lap_ms)])));
     }
     $('pages').hidden = !offset && !data.more;
@@ -230,6 +284,7 @@
     load();
   }
   $('filters').onsubmit = e => { e.preventDefault(); apply(); };
+  $('scope').onchange = apply;
   $('clear').onclick = () => { $('filters').reset(); apply(); };
   $('prev').onclick = () => load(Math.max(0, offset - SIZE));
   $('next').onclick = () => load(offset + SIZE);
@@ -241,6 +296,14 @@
     const start = date(race.started_at);
     $('runTitle').textContent = 'Заезд · ' + start;
     const meta = node('div', null, 'meta');
+    const browser = node('div', null, 'browser-cell');
+    function showBrowser() {
+      browser.replaceChildren(node('span', 'Браузер'), node('strong', race.browser_name || 'Без имени'));
+      if (race.is_demo) browser.append(node('span', 'Тест', 'demo'));
+      browser.append(nameButton(race, showBrowser));
+    }
+    showBrowser();
+    meta.append(browser);
     const paused = race.pauses.reduce((sum, [a,b]) => sum + b - a, 0);
     for (const [label, value] of [
       ['Старт', mode(race.mode)], ['Лимит', race.limit_ms ? time(race.limit_ms) : 'Без лимита'],
@@ -269,7 +332,8 @@
     const controls = node('div', null, 'row');
     controls.append(select, button('CSV заезда', () => saveCSV('passings',
       race.passings.map(p => ({...p, race_id: race.id, started_at: race.started_at,
-        mode: race.mode, browser_id: race.browser_id, driver: drivers.get(p.tid), signal_name: p.name}))), ''));
+        mode: race.mode, browser_id: race.browser_id, browser_name: race.browser_name, is_demo: race.is_demo,
+        driver: drivers.get(p.tid), signal_name: p.name}))), ''));
     tools.append(node('h3', 'Проезды'), controls);
     function draw(skip = 0) {
       const rows = race.passings.filter(p => !select.value || p.tid === Number(select.value));
@@ -315,11 +379,13 @@
     const prefix = typeof value === 'string' && /^[\s\u0000-\u001f]*[=+\-@＝＋－＠]/u.test(s) ? "'" : '';
     return '"' + prefix + s.replaceAll('"', '""') + '"';
   }
+  const browserColumns = ['browser_id','browser_name','is_demo'];
   const specs = {
-    races: ['race_id','browser_id','started_at','mode','limit_ms','elapsed_ms','drivers','passings','laps','best_ms','winner','winner_laps'],
-    results: ['race_id','browser_id','started_at','mode','position','tid','driver','laps','best_ms','avg_ms','best3_ms','last_ms','total_ms','finished'],
-    drivers: ['browser_id','tid','driver','races','passings','laps','best_ms','avg_ms','first_at','last_at'],
-    passings: ['race_id','browser_id','started_at','mode','n','at','decoder_ms','tid','driver','signal_name','status','lap_no','lap_ms','minimum_ms'],
+    races: ['race_id',...browserColumns,'started_at','mode','limit_ms','elapsed_ms','drivers','passings','laps','best_ms','winner','winner_laps'],
+    results: ['race_id',...browserColumns,'started_at','mode','position','tid','driver','laps','best_ms','avg_ms','best3_ms','last_ms','total_ms','finished'],
+    drivers: [...browserColumns,'tid','driver','races','passings','laps','best_ms','avg_ms','first_at','last_at'],
+    passings: ['race_id',...browserColumns,'started_at','mode','n','at','decoder_ms','tid','driver','signal_name','status','lap_no','lap_ms','minimum_ms'],
+    browsers: [...browserColumns,'races','transponders','passings','laps','first_at','last_at'],
   };
   function saveCSV(section, data) {
     const keys = specs[section];

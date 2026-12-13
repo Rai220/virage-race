@@ -44,6 +44,14 @@ CREATE TABLE sessions (
     digest BLOB PRIMARY KEY, expires_at INTEGER NOT NULL
 );
 """
+# Keep the v1 writer and the original tables usable even after a rollback.
+BROWSER_LABELS = """
+CREATE TABLE IF NOT EXISTS browser_labels (
+    browser_id TEXT PRIMARY KEY REFERENCES browsers(id),
+    name TEXT NOT NULL DEFAULT '',
+    is_demo INTEGER NOT NULL DEFAULT 0 CHECK(is_demo IN (0,1))
+);
+"""
 
 
 def connect():
@@ -57,7 +65,7 @@ def connect():
 def initial():
     db = connect()
     try:
-        db.executescript(SCHEMA)
+        db.executescript(SCHEMA + BROWSER_LABELS)
         return db.serialize()
     finally:
         db.close()
@@ -82,6 +90,7 @@ def restore(blob, key):
     ):
         db.close()
         raise ValueError("Invalid database")
+    db.executescript(BROWSER_LABELS)
     db.execute("SELECT 1 FROM races LIMIT 1")
     return db
 

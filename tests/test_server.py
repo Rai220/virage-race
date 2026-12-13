@@ -206,3 +206,91 @@ def test_stats_search_and_pagination(client):
     detail = client.post(ADMIN + "race", json={"race_id": first["rows"][0]["race_id"]}, headers=headers)
     assert detail.status_code == 200 and "digest" not in detail.json
     assert len(detail.json["passings"]) == 3
+
+
+def test_v1_upgrade_keeps_existing_history_and_write_key(tmp_path):
+    payload = batch()
+    key = secrets.token_bytes(32)
+    old = storage.connect()
+    old.executescript(storage.SCHEMA)
+    from server.races import ingest
+
+    with old:
+        ingest(old, payload, api.now_ms())
+    assert old.execute("PRAGMA user_version").fetchone()[0] == 1
+    original = storage.seal(old.serialize(), key)
+    old.close()
+    initial = tmp_path / "state-00000000000000000000-v1.enc"
+    initial.write_bytes(original)
+    upgraded = storage.Vault(None, tmp_path, key)
+    assert upgraded.db.execute("PRAGMA user_version").fetchone()[0] == 1
+    assert upgraded.db.execute("SELECT count(*) FROM passings").fetchone()[0] == 3
+    assert upgraded.db.execute("SELECT count(*) FROM browser_labels").fetchone()[0] == 0
+    assert initial.read_bytes() == original
+    payload["races"] = [finish(1797150100000)]
+    upgraded.run(lambda db: ingest(db, payload, api.now_ms()))
+    upgraded.db.close()
+    restored = storage.Vault(None, tmp_path, key)
+    assert restored.db.execute("SELECT count(*) FROM races").fetchone()[0] == 2
+    restored.db.close()
+
+
+def test_names_are_admin_only_and_survive_cold_start(client, vault):
+    data = batch()
+    data.update(browser_name="Untrusted", is_demo=True)
+    assert client.post(SAVE, json=data).status_code == 200
+    bid = data["browser_id"]
+    rename = {"browser_id": bid, "name": "  Старт №1  "}
+    assert client.post(ADMIN + "browser-name", json=rename).status_code == 401
+    assert client.post(ADMIN + "examples", json={}).status_code == 401
+    auth_headers = login(client)
+
+    def post(action, body):
+        return client.post(ADMIN + action, json=body, headers=auth_headers)
+
+    assert post("report", {"scope": "demo"}).json["rows"] == []
+    assert post("report", {}).json["rows"][0]["browser_name"] == ""
+    for name in (None, 1, "x" * 65, "A\nB"):
+        assert post("browser-name", {**rename, "name": name}).status_code == 400
+    assert post("browser-name", {**rename, "browser_id": str(uuid.uuid4())}).status_code == 404
+    assert post("browser-name", rename).json == {"browser_id": bid, "browser_name": "Старт №1"}
+    assert client.post(SAVE, json=data).status_code == 200
+    for tab in ("browsers", "races", "drivers", "results", "passings"):
+        response = post("report", {"tab": tab, "browser": "сТаРТ", "scope": "real"})
+        assert response.status_code == 200 and response.json["rows"][0]["browser_name"] == "Старт №1"
+        assert b"write_hash" not in response.data
+    assert post("race", {"race_id": data["races"][0]["id"]}).json["browser_name"] == "Старт №1"
+    cold = storage.Vault(vault.volume, vault.mount, vault.key)
+    assert (
+        cold.db.execute("SELECT name FROM browser_labels WHERE browser_id=?", (bid,)).fetchone()[0]
+        == "Старт №1"
+    )
+    cold.db.close()
+    assert post("browser-name", {**rename, "name": "   "}).json["browser_name"] == ""
+    assert post("report", {"browser": bid}).json["rows"][0]["browser_name"] == ""
+
+
+def test_examples_isolated_from_real_races(client):
+    assert client.post(SAVE, json=batch()).status_code == 200
+    headers = login(client)
+
+    def post(action, body):
+        return client.post(ADMIN + action, json=body, headers=headers).json
+
+    assert post("examples", {}) == {"created": 6}
+    before = post("report", {"tab": "browsers", "scope": "demo"})
+    assert len(before["rows"]) == 2
+    assert before["stats"] == {"browsers": 2, "races": 6, "passings": 217, "laps": 196, "best_ms": 7944}
+    first, second = before["rows"]
+    assert (
+        post("browser-name", {"browser_id": first["browser_id"], "name": "Трасса"})["browser_name"]
+        == "Трасса"
+    )
+    assert post("examples", {}) == {"created": 0}
+    assert post("report", {"scope": "demo", "browser": "Трасса"})["stats"]["races"] == 3
+    assert (
+        post("report", {"scope": "demo", "browser": second["browser_id"]})["rows"][0]["browser_name"]
+        == second["browser_name"]
+    )
+    assert post("report", {"scope": "real"})["stats"]["races"] == 1
+    assert post("report", {})["stats"]["races"] == 7

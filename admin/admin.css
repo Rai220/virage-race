@@ -60,6 +60,19 @@ label { color: var(--dim); display: block; font-size: 13px; font-weight: 500; mi
 .results { padding: 18px 20px 12px; margin-top: 16px; }
 nav { gap: 4px; background: var(--bg); padding: 4px; border-radius: 10px; }
 nav button { border: none; background: transparent; color: var(--dim); min-height: 34px; padding: 8px 14px; }
+.tools { gap: 8px; }
+.tools select { margin: 0; width: auto; }
+.browser-cell { display: flex; align-items: center; gap: 2px 6px; flex-wrap: wrap; }
+.browser-cell .link { max-width: 174px; }
+.short-id { font: 11px var(--mono); flex-basis: 100%; }
+.full-id { font: 12px var(--mono); user-select: all; }
+.demo { color: #ffda91; background: #493b29; padding: 1px 6px; font-size: 11px; border-radius: 5px; }
+button.edit-name { padding: 6px 10px; min-height: 32px; font-size: 13px; }
+#nameDialog { max-width: min(430px, 94vw); padding: 24px; }
+#nameId { color: var(--dim); margin: 5px 0 20px; overflow-wrap: anywhere; user-select: all; }
+#nameForm small { display: block; margin: 10px 0; }
+#nameForm .row { margin-top: 22px; justify-content: flex-end; }
+#nameError { font-size: 14px; }
 #rows { margin-top: 12px; }
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -108,6 +121,9 @@ dialog .title { background: var(--panel); padding: 16px 0; border-bottom: 1px so
   .metric span { font-size: 12px; }
   .results, dialog { padding: 12px; }
   .toolbar nav { width: 100%; gap: 2px; display: grid; grid-template-columns: 1fr 1fr; }
+  nav [data-tab="browsers"] { grid-column: 1 / -1; }
+  .tools { width: 100%; }
+  .tools select { flex: 1; min-height: 35px; font-size: 13px; }
   nav button { padding-inline: 5px; font-size: 13px; flex: 1; }
   h2 { font-size: 17px; }
   dialog .title { flex-wrap: nowrap; padding: 10px 0; }
@@ -124,6 +140,9 @@ dialog .title { background: var(--panel); padding: 16px 0; border-bottom: 1px so
   td:first-child, td[data-label="Участник"], td[data-label="Участник при проезде"],
   td[data-label="Первое место"], td[data-label="Время проезда"] { grid-column: span 2; }
   td[data-label="Место"], td[data-label="№"] { grid-column: auto; }
+  td[data-label="ID браузера"] { grid-column: 1 / -1; }
+  td[data-label="Имя"] { grid-column: span 2; }
+  .browser-cell .link { max-width: 100%; }
   td .link { padding: 0; white-space: normal; overflow-wrap: anywhere; }
   #run .row.run-tools .row { flex-wrap: wrap; }
 }

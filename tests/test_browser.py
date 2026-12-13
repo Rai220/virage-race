@@ -356,3 +356,64 @@ def test_decoder_controls_and_back_to_back_races(running):
     ]
     page.locator("#connectBtn").click()
     expect(page.locator("#statusText")).to_have_text("Отключено")
+
+
+def test_browser_names_filter_and_export(running, tmp_path):
+    page, db, _, password = running
+    from server.api import now_ms
+    from server.examples import seed
+
+    with db:
+        seed(db, now_ms())
+    page.goto(URL + "admin/")
+    page.locator("#password").fill(password)
+    page.locator("#enter").click()
+    expect(page.locator("#rows tbody tr")).to_have_count(6)
+    page.locator("#scope").select_option("real")
+    expect(page.locator("#rows")).to_contain_text("Ничего не найдено")
+    page.locator("#scope").select_option("demo")
+    page.locator("[data-tab=browsers]").click()
+    expect(page.locator("#rows tbody tr")).to_have_count(2)
+    first = page.locator("#rows tbody tr").first
+    first.locator(".edit-name").click()
+    name = '=Трасса "<b>А</b>"'
+    page.locator("#browserName").fill(name)
+    page.locator("#nameSave").click()
+    expect(first).to_contain_text(name)
+    expect(first.locator("b")).to_have_count(0)
+    expect(page.locator("#rows tbody tr").last).to_contain_text("Малый зал")
+    page.locator("#browser").fill("тРАССА")
+    page.locator("[data-tab=races]").click()
+    expect(page.locator("#rows tbody tr")).to_have_count(3)
+    with page.expect_download() as file:
+        page.locator("#csv").click()
+    csv = tmp_path / "aliases.csv"
+    file.value.save_as(csv)
+    raw = csv.read_text(encoding="utf-8-sig")
+    assert "browser_name,is_demo" in raw and "'=Трасса" in raw and len(raw.splitlines()) == 4
+    page.locator("#rows tbody tr .link").first.click()
+    expect(page.locator("#detail")).to_contain_text(name)
+    page.locator("#detail .edit-name").click()
+    page.locator("#browserName").fill("")
+    page.locator("#nameSave").click()
+    expect(page.locator("#detail")).to_contain_text("Без имени")
+    page.locator("#close").click()
+    expect(page.locator("#rows tbody tr")).to_have_count(3)
+    expect(page.locator("#rows")).not_to_contain_text(name)
+    assert db.execute("SELECT count(*) FROM browser_labels WHERE name=''").fetchone()[0] == 1
+
+
+def test_timing_unaffected_if_archive_script_does_not_load(running):
+    page, _, requests, _ = running
+    page.route("**/archive.js", lambda route: route.abort())
+    page.reload()
+    race(page)
+    page.locator("#raceStopBtn").click()
+    expect(page.locator("#raceResultsBody")).to_contain_text("00:10.800")
+    expect(page.locator("#raceReportBtn")).to_be_enabled()
+    with page.expect_download() as download:
+        page.locator("#raceExcelBtn").click()
+    assert download.value.suggested_filename.endswith(".xls")
+    page.locator("#raceResetBtn").click()
+    expect(page.locator("#raceStartBtn")).to_be_enabled()
+    assert not requests

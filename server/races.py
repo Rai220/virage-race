@@ -169,3 +169,19 @@ def ingest(db, payload, received_at):
             db.executemany("INSERT INTO results VALUES (?,?,?,?,?,?,?,?,?,?,?)", results)
         saved.append(rid)
     return {"saved": saved}
+
+
+def rename_browser(db, payload):
+    browser = uuid(payload.get("browser_id"))
+    value = payload.get("name")
+    require(isinstance(value, str))
+    value = value.strip()
+    require(len(value) <= 64 and value.isprintable())
+    require(db.execute("SELECT 1 FROM browsers WHERE id=?", (browser,)).fetchone(), 404)
+    db.execute(
+        """INSERT INTO browser_labels(browser_id, name) VALUES (?, ?)
+        ON CONFLICT(browser_id) DO UPDATE SET name=excluded.name
+        WHERE name <> excluded.name""",
+        (browser, value),
+    )
+    return {"browser_id": browser, "browser_name": value}

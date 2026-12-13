@@ -45,7 +45,9 @@ The footer shows a random ID stored in IndexedDB for this browser profile. Drive
 
 Timing runs locally. Press **Конец гонки** (End race) to put the completed race into the local queue and submit it in one request. Each finish includes the browser ID, settings, pauses, names, transponder IDs, crossings, lap times and standings. Practice crossings and raw HID logs stay local. If the server is down, continue timing and exporting results. Retry from the footer or finish another race in the same browser. If browser storage is unavailable, keep the tab open until the upload is acknowledged.
 
-The archive supports date, start mode, browser ID, driver and transponder filters, race details and CSV downloads. Displayed times use the administrator's timezone. CSV timestamps are in UTC and durations are in milliseconds.
+The **Все заезды** link next to the ID opens the archive in a new tab. After signing in, use **Браузеры** to name any browser that has submitted a race. The name follows its ID across all races. Clear the field to remove a name.
+
+The archive supports date, start mode, browser name or ID, driver and transponder filters, race details and CSV downloads. Choose **Без тестовых** to exclude example races from statistics and exports. Displayed times use the administrator's timezone. CSV timestamps are in UTC and durations are in milliseconds.
 
 ## Run locally
 

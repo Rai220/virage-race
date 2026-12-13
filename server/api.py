@@ -121,6 +121,12 @@ def create_app(vault, verifier, origins, *, trust_proxy=False):
                 return reports.report(db, g.payload)
             if action == "race":
                 return reports.detail(db, g.payload)
+            if action == "browser-name":
+                return races.rename_browser(db, g.payload)
+            if action == "examples":
+                from .examples import seed
+
+                return seed(db, now_ms())
             abort(404)
 
         return vault.run(run)

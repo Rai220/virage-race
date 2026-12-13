@@ -39,13 +39,14 @@ def main():
     assert request("health") == {"ok": True}
     request("admin/report", {}, 401)
     request("admin/race", {}, 401)
+    request("admin/browser-name", {}, 401)
     request("health", status=403, headers={"Origin": "https://unrelated.invalid"})
     request("races", {}, 400)
     password = getpass.getpass("Пароль: ") if args.manual else keychain()
     token = request("admin/login", {"password": password})["token"]
     session.headers["Authorization"] = "Bearer " + token
     try:
-        for tab in ("races", "results", "drivers", "passings"):
+        for tab in ("races", "results", "drivers", "passings", "browsers"):
             summary = request("admin/report", {"tab": tab, "limit": 1})
             print(tab, "· races", summary["stats"]["races"], "· passings", summary["stats"]["passings"])
     finally:

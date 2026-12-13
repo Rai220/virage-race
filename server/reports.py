@@ -1,35 +1,35 @@
 """Read-only reports. Times in the API are Unix milliseconds, including filter bounds."""
 
 import json
-import re
 
 from .races import integer, require, uuid
 
 COLUMNS = """
-    SELECT r.id AS race_id, r.browser_id, r.mode, r.started_at, r.elapsed_ms, r.limit_ms,
+    SELECT r.id AS race_id, r.browser_id, coalesce(b.name, '') AS browser_name, coalesce(b.is_demo, 0) AS is_demo,
+           r.mode, r.started_at, r.elapsed_ms, r.limit_ms,
            p.n, p.at, p.decoder_ms, p.tid, p.status, p.lap_no, p.lap_ms, p.minimum_ms,
            p.name AS signal_name, coalesce(s.name, p.name) AS driver, s.position, s.finished
-    FROM races r JOIN passings p ON r.id=p.race_id
+    FROM races r LEFT JOIN browser_labels b ON b.browser_id=r.browser_id JOIN passings p ON r.id=p.race_id
     LEFT JOIN results s ON s.race_id=p.race_id AND s.tid=p.tid
 """
 
 REPORTS = {
     "races": """
         SELECT m.race_id, m.started_at, m.elapsed_ms, m.mode, m.limit_ms, m.browser_id,
-               count(DISTINCT m.tid) AS drivers, count(*) AS passings,
+               m.browser_name, m.is_demo, count(DISTINCT m.tid) AS drivers, count(*) AS passings,
                count(m.lap_ms) AS laps, min(m.lap_ms) AS best_ms,
                w.name AS winner, w.laps AS winner_laps
         FROM matched m LEFT JOIN results w ON w.race_id=m.race_id AND w.position=1
         GROUP BY m.race_id ORDER BY m.started_at DESC, m.race_id DESC
     """,
     "results": """
-        SELECT m.browser_id, m.started_at, m.mode, m.driver, s.*
+        SELECT m.browser_id, m.browser_name, m.is_demo, m.started_at, m.mode, m.driver, s.*
         FROM matched m JOIN results s ON s.race_id=m.race_id AND s.tid=m.tid
         WHERE m.status='start'
         ORDER BY m.started_at DESC, m.race_id DESC, s.position
     """,
     "drivers": """
-        SELECT browser_id, tid, driver, count(DISTINCT race_id) AS races, count(*) AS passings,
+        SELECT browser_id, browser_name, is_demo, tid, driver, count(DISTINCT race_id) AS races, count(*) AS passings,
                count(lap_ms) AS laps, min(lap_ms) AS best_ms, round(avg(lap_ms)) AS avg_ms,
                min(at) AS first_at, max(at) AS last_at
         FROM matched GROUP BY browser_id, tid, driver
@@ -37,6 +37,12 @@ REPORTS = {
     """,
     "passings": """
         SELECT * FROM matched ORDER BY started_at DESC, race_id DESC, n
+    """,
+    "browsers": """
+        SELECT browser_id, browser_name, is_demo, count(DISTINCT race_id) AS races,
+               count(DISTINCT tid) AS transponders, count(*) AS passings, count(lap_ms) AS laps,
+               min(started_at) AS first_at, max(started_at) AS last_at
+        FROM matched GROUP BY browser_id ORDER BY last_at DESC, browser_id
     """,
 }
 
@@ -47,7 +53,9 @@ def report(db, fields):
     browser = fields.get("browser", "")
     driver = fields.get("driver", "")
     mode = fields.get("mode", "")
-    require(isinstance(browser, str) and re.fullmatch("[a-fA-F0-9-]{0,36}", browser))
+    scope = fields.get("scope", "")
+    require(scope in ("", "real", "demo"))
+    require(isinstance(browser, str) and len(browser) <= 64)
     require(isinstance(driver, str) and len(driver) <= 120)
     require(mode in ("", "mass", "staggered"))
     limit = integer(fields.get("limit", 30), 1, 1000)
@@ -56,9 +64,15 @@ def report(db, fields):
     end = integer(fields.get("until", 2**53 - 1), start)
     params = [start, end]
     conditions = ["r.started_at>=?", "r.started_at<?"]
-    if browser:
-        conditions.append("instr(r.browser_id, ?) > 0")
+    if scope:
+        conditions.append("coalesce(b.is_demo, 0)=?")
+        params.append(int(scope == "demo"))
+    if len(browser) == 36 and browser.count("-") == 4:
+        conditions.append("r.browser_id=?")
         params.append(browser.lower())
+    elif browser:
+        conditions.append("(instr(r.browser_id, ?) > 0 OR instr(fold(coalesce(b.name, '')), ?) > 0)")
+        params.extend((browser.lower(), browser.casefold()))
     if mode:
         conditions.append("r.mode=?")
         params.append(mode)
@@ -95,8 +109,9 @@ def detail(db, fields):
     rid = uuid(fields.get("race_id"))
     header = db.execute(
         """
-        SELECT id, browser_id, mode, started_at, ended_at, received_at, elapsed_ms,
-               limit_ms, minimum_ms, start_decoder_ms, pauses FROM races WHERE id=?
+        SELECT r.id, r.browser_id, coalesce(b.name, '') AS browser_name, coalesce(b.is_demo, 0) AS is_demo, mode, started_at, ended_at, received_at,
+               elapsed_ms, limit_ms, minimum_ms, start_decoder_ms, pauses
+        FROM races r LEFT JOIN browser_labels b ON b.browser_id=r.browser_id WHERE r.id=?
     """,
         (rid,),
     ).fetchone()
