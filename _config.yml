@@ -1,0 +1,10 @@
+# Keep the backend and operations tools out of the GitHub Pages site.
+exclude:
+  - server/
+  - ops/
+  - tests/
+  - modal_app.py
+  - Makefile
+  - pyproject.toml
+  - requirements.txt
+  - uv.lock

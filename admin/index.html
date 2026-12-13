@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://rai220--virage-race.eu-west.modal.run; base-uri 'none'; object-src 'none'; form-action 'none'">
+  <title>Архив заездов · Virage Race</title>
+  <link rel="icon" href="../logo.png">
+  <link rel="stylesheet" href="admin.css">
+  <script src="../api-config.js" defer></script>
+  <script src="admin.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <a href="../" class="brand"><img src="../logo.png" alt="Вираж" width="46" height="46"><span>Virage <b>Race</b></span></a>
+      <a href="../" id="back">К хронометражу →</a>
+      <button id="logout" hidden>Выйти</button>
+    </header>
+    <section id="gate">
+      <form class="panel" id="login" method="post">
+        <div class="kicker">Вход администратора</div>
+        <h1>Архив заездов</h1>
+        <label>Пароль<input id="password" type="password" autocomplete="current-password" maxlength="256" required disabled></label>
+        <button id="enter" class="primary" disabled>Войти</button>
+        <p id="loginMessage" role="status"></p>
+        <noscript>Включите JavaScript, чтобы войти.</noscript>
+      </form>
+    </section>
+    <section id="dashboard" hidden>
+      <div class="row title"><h1>Архив заездов</h1><small id="timezone"></small></div>
+      <form id="filters" class="panel">
+        <label>С даты<input type="date" id="from"></label>
+        <label>По дату<input type="date" id="to"></label>
+        <label>Режим старта<select id="mode">
+          <option value="">Любой</option><option value="mass">Массовый</option><option value="staggered">Раздельный</option>
+        </select></label>
+        <label>ID браузера<input id="browser" maxlength="36" spellcheck="false" placeholder="Весь или часть ID"></label>
+        <label>Участник<input id="driver" maxlength="120" placeholder="Имя или № чипа"></label>
+        <div class="row actions">
+          <button type="submit" class="primary" id="apply">Показать</button>
+          <button type="button" id="clear">Сбросить</button>
+        </div>
+      </form>
+      <div id="stats"></div>
+      <section class="panel results">
+        <div class="row toolbar">
+          <nav aria-label="Разделы архива">
+            <button data-tab="races" aria-pressed="true">Заезды</button>
+            <button data-tab="results" aria-pressed="false">Результаты</button>
+            <button data-tab="drivers" aria-pressed="false">Участники</button>
+            <button data-tab="passings" aria-pressed="false">Проезды</button>
+          </nav>
+          <button id="csv" disabled>Скачать CSV</button>
+        </div>
+        <p id="notice" role="status"></p>
+        <div id="rows"></div>
+        <div class="row pager" id="pages" hidden>
+          <button id="prev">← Назад</button><span id="range"></span><button id="next">Далее →</button>
+        </div>
+      </section>
+    </section>
+    <dialog id="detail" aria-labelledby="runTitle">
+      <div class="row title">
+        <h2 id="runTitle">Результаты</h2>
+        <button id="close" aria-label="Закрыть">Закрыть</button>
+      </div>
+      <div id="run"></div>
+    </dialog>
+  </main>
+</body>
+</html>

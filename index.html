@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Virage Race — RC Transponder Decoder</title>
+  <script src="api-config.js"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -130,6 +131,11 @@
     }
     .app-footer b { color: var(--text); }
     .app-footer a { color: var(--accent); text-decoration: underline; }
+    .archive-info { margin-top: 7px; font-size: 11px; line-height: 1.7; overflow-wrap: anywhere; }
+    #browserId { font-family: var(--mono); user-select: all; }
+    #archiveStatus.warning { color: var(--yellow); }
+    #archiveRetry { padding: 2px 5px; width: auto; font-size: inherit; color: var(--text); background: none; text-decoration: underline; }
+    #archiveRetry[hidden] { display: none; }
 
     /* ── Scan Progress ── */
     .scan-progress {
@@ -589,9 +595,15 @@
     <div class="app-footer">
       Автор: <b>Rai220</b> &nbsp;|&nbsp; Лицензия: <b>MIT</b> &nbsp;|&nbsp;
       <a href="https://github.com/Rai220/virage-race" target="_blank" rel="noopener">GitHub</a>
+      <div class="archive-info" title="После остановки гонки на сервер передаются ID браузера, участники, проезды и результаты.">
+        ID браузера <span id="browserId">…</span><br>
+        <span id="archiveStatus" role="status"></span>
+        <button type="button" id="archiveRetry" hidden>Повторить отправку</button>
+      </div>
     </div>
   </div>
 
+<script src="archive.js"></script>
 <script>
 // ── Constants ──
 const CP2110_VID = 0x10C4;
@@ -613,9 +625,16 @@ let scanning = false;
 let hexOffset = 0;
 let allReceivedBytes = []; // for hex dump
 let scanCollectedBytes = [];
-let transponderNames = JSON.parse(localStorage.getItem('vrTransponderNames') || '{}');
+// A full or disabled browser store must not prevent timing a race.
+function readLocal(key) {
+  try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; }
+}
+function writeLocal(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Keep the live in-memory state. */ }
+}
+let transponderNames = readLocal('vrTransponderNames');
 // History of names ever used per transponder: { tid: [name, ...] } (most recent first)
-let transponderHistory = JSON.parse(localStorage.getItem('vrTransponderHistory') || '{}');
+let transponderHistory = readLocal('vrTransponderHistory');
 let pendingPassings = [];
 let registrationInProgress = false;
 
@@ -631,6 +650,7 @@ let raceStartDecoderTime = null; // decoder timerValue at race start
 let lastDecoderTimerValue = null; // latest decoder timer value from any packet
 // Per-transponder: { firstDecoderTime, lastDecoderTime, firstPassTime, lastPassTime, laps: [lapTimeMs, ...] }
 let raceLapData = {};
+let raceArchiveData = null;
 let massTimeExpired = false;
 
 // ── DOM ──
@@ -647,7 +667,7 @@ const emptyState = $('emptyState');
 // ── Settings persistence ──
 const SETTINGS_KEYS = ['baudRate', 'dataBits', 'parity', 'minLapTime', 'raceMode', 'raceDuration'];
 function loadSettings() {
-  const saved = JSON.parse(localStorage.getItem('vrSettings') || '{}');
+  const saved = readLocal('vrSettings');
   SETTINGS_KEYS.forEach(key => {
     if (saved[key] !== undefined) $(key).value = saved[key];
   });
@@ -655,7 +675,7 @@ function loadSettings() {
 function saveSettings() {
   const settings = {};
   SETTINGS_KEYS.forEach(key => { settings[key] = $(key).value; });
-  localStorage.setItem('vrSettings', JSON.stringify(settings));
+  writeLocal('vrSettings', settings);
 }
 loadSettings();
 onRaceModeChange();
@@ -1141,11 +1161,11 @@ function playBeep(freq = 880, durationMs = 80) {
 //  TRANSPONDER REGISTRATION
 // ═══════════════════════════════════════
 function saveTransponderNames() {
-  localStorage.setItem('vrTransponderNames', JSON.stringify(transponderNames));
+  writeLocal('vrTransponderNames', transponderNames);
 }
 
 function saveTransponderHistory() {
-  localStorage.setItem('vrTransponderHistory', JSON.stringify(transponderHistory));
+  writeLocal('vrTransponderHistory', transponderHistory);
 }
 
 function rememberTransponderName(tid, name) {
@@ -1265,7 +1285,7 @@ function showRegistrationModal(transponder, opts = {}) {
         <div class="modal-sub">${isRename
           ? `Транспондер <span class="tid">#${esc(transponder)}</span>, сейчас: <b>${esc(opts.current)}</b>.<br>Введите новое имя:`
           : `Транспондер <span class="tid">#${esc(transponder)}</span> обнаружен впервые.<br>Введите имя участника:`}</div>
-        <input class="modal-input" id="regNameInput" type="text" placeholder="Имя участника" value="${isRename ? esc(opts.current) : ''}" autocomplete="off" list="regNameList" autofocus>
+        <input class="modal-input" id="regNameInput" type="text" maxlength="120" placeholder="Имя участника" value="${isRename ? esc(opts.current) : ''}" autocomplete="off" list="regNameList" autofocus>
         <datalist id="regNameList">${allKnownNames().map(n => `<option value="${esc(n)}">`).join('')}</datalist>
         ${previous.length > 0 ? `
           <div class="modal-suggest-label">Раньше этим чипом пользовались:</div>
@@ -1311,18 +1331,21 @@ async function processRegistrationQueue() {
   registrationInProgress = true;
 
   while (pendingPassings.length > 0) {
-    const item = pendingPassings[0];
-
-    if (!(item.transponder in transponderNames)) {
-      const name = await showRegistrationModal(item.transponder);
-      transponderNames[item.transponder] = name || ('Машина #' + item.transponder);
+    const tid = pendingPassings[0];
+    if (!(tid in transponderNames)) {
+      const name = await showRegistrationModal(tid);
+      transponderNames[tid] = name || ('Машина #' + tid);
       saveTransponderNames();
-      if (name) rememberTransponderName(item.transponder, name);
-      showToast(`Участник зарегистрирован: ${transponderNames[item.transponder]}`, 'success');
+      if (name) {
+        rememberTransponderName(tid, name);
+        applyRenamedName(tid, name);
+        // Also resolve the name for signals received while the dialog was open.
+        raceArchiveData?.passings.forEach(p => { if (p.tid === Number(tid) && !p.name) p.name = name; });
+      }
+      showToast(`Участник зарегистрирован: ${transponderNames[tid]}`, 'success');
     }
 
     pendingPassings.shift();
-    commitPassing(item.transponder, item.rawLine, item.time, item.decoderTimerMs);
   }
 
   registrationInProgress = false;
@@ -1359,17 +1382,17 @@ function addPassing(transponder, rawLine, decoderTimerMs) {
 
   playBeep();
 
-  if (transponder in transponderNames) {
-    commitPassing(transponder, rawLine, ts, decoderTimerMs);
-  } else {
-    pendingPassings.push({ transponder, rawLine, time: ts, decoderTimerMs });
+  // Score at signal time, even while the operator is naming a new transponder.
+  commitPassing(transponder, rawLine, ts, decoderTimerMs, now);
+  if (!(transponder in transponderNames) && !pendingPassings.includes(transponder)) {
+    pendingPassings.push(transponder);
     processRegistrationQueue();
   }
 }
 
-function commitPassing(transponder, rawLine, ts, decoderTimerMs) {
-  const name = transponderNames[transponder] || transponder;
-  const p = { num: passings.length + 1, time: ts, transponder, name, raw: rawLine, date: new Date() };
+function commitPassing(transponder, rawLine, ts, decoderTimerMs, now = new Date()) {
+  const name = transponderNames[transponder] || ('Машина #' + transponder);
+  const p = { num: passings.length + 1, time: ts, transponder, name, raw: rawLine, date: now };
   passings.push(p);
   uniqueTransponders.add(transponder);
 
@@ -1385,7 +1408,13 @@ function commitPassing(transponder, rawLine, ts, decoderTimerMs) {
   updateStats();
 
   if (raceActive) {
-    recordRacePassing(transponder, decoderTimerMs);
+    const status = recordRacePassing(transponder, decoderTimerMs);
+    const laps = raceLapData[transponder]?.laps;
+    raceArchiveData.passings.push({
+      at: now.getTime(), tid: Number(transponder), name: transponderNames[transponder] || '',
+      decoder_ms: decoderTimerMs, status, minimum_ms: Math.round(getMinLapMs()),
+      lap_ms: status === 'lap' ? laps[laps.length - 1] : null,
+    });
   }
 }
 
@@ -1465,7 +1494,7 @@ function exportCSV() {
   a.click();
 }
 
-function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML.replace(/"/g, '&quot;'); }
 
 // ═══════════════════════════════════════
 //  RACE MANAGEMENT
@@ -1479,6 +1508,7 @@ function getRaceElapsed() {
 let countdownCancelled = false;
 
 function startRace() {
+  window.raceArchive?.setRacing(true);
   $('raceStartBtn').disabled = true;
   countdownCancelled = false;
 
@@ -1501,6 +1531,7 @@ function startRace() {
 
   overlay.querySelector('#cdCancel').onclick = () => {
     countdownCancelled = true;
+    window.raceArchive?.setRacing(false);
     overlay.remove();
     $('raceStartBtn').disabled = false;
     showToast('Старт отменён', 'warning');
@@ -1553,6 +1584,12 @@ function launchRace() {
   racePausedTotal = 0;
   racePauseStart = null;
   raceLapData = {};
+  window.raceArchive?.setRacing(true);
+  raceArchiveData = {
+    started_at: raceStartTime, start_decoder_ms: raceStartDecoderTime,
+    mode: $('raceMode').value, limit_ms: Math.round(getRaceDurationMs()),
+    minimum_ms: Math.round(getMinLapMs()), pauses: [], passings: [],
+  };
 
   $('raceStartBtn').style.display = 'none';
   $('raceStartBtn').disabled = false;
@@ -1616,11 +1653,16 @@ function pauseRace() {
   appendRaw('RACE', 'Pause');
 }
 
-function resumeRace() {
-  if (!raceActive || !racePaused) return;
-  racePausedTotal += Date.now() - racePauseStart;
+function endPause(now) {
+  raceArchiveData.pauses.push([racePauseStart, now]);
+  racePausedTotal += now - racePauseStart;
   racePaused = false;
   racePauseStart = null;
+}
+
+function resumeRace() {
+  if (!raceActive || !racePaused) return;
+  endPause(Date.now());
 
   $('racePauseBtn').style.display = '';
   $('raceResumeBtn').style.display = 'none';
@@ -1636,18 +1678,15 @@ function resumeRace() {
 
 function stopRace() {
   if (!raceActive) return;
-  if (racePaused) {
-    racePausedTotal += Date.now() - racePauseStart;
-    racePaused = false;
-    racePauseStart = null;
-  }
+  const end = Date.now();
+  if (racePaused) endPause(end);
   raceActive = false;
   raceFinished = true;
 
   clearInterval(raceTimerInterval);
   raceTimerInterval = null;
 
-  const elapsed = getRaceElapsed();
+  const elapsed = end - raceStartTime - racePausedTotal;
   $('raceTimer').textContent = formatRaceTime(elapsed);
   $('raceTimer').classList.remove('paused');
   $('raceTimer').classList.add('stopped');
@@ -1667,9 +1706,27 @@ function stopRace() {
   renderRaceResults();
   showToast('Гонка завершена!', 'info');
   appendRaw('RACE', `Finish — ${formatRaceTime(elapsed)}`);
+
+  // The archive owns this completed run. Reset/clear cannot affect a pending upload.
+  const snapshot = raceArchiveData;
+  raceArchiveData = null;
+  snapshot.ended_at = end;
+  snapshot.elapsed_ms = elapsed;
+  snapshot.results = getRaceSortedEntries().map(entry => ({
+    tid: Number(entry.tid), name: entry.name.slice(0, 120), total_ms: entry.totalTime,
+    laps: entry.lapsCount, finished: entry.driverFinished,
+  }));
+  for (const p of snapshot.passings) {
+    p.name = (p.name || transponderNames[p.tid] || ('Машина #' + p.tid)).slice(0, 120);
+  }
+  window.raceArchive?.finish(snapshot).catch(() => {
+    $('archiveStatus').textContent = 'Не удалось сохранить заезд. Доступен отчёт.';
+  });
 }
 
 function resetRace() {
+  raceArchiveData = null;
+  window.raceArchive?.setRacing(false);
   raceActive = false;
   racePaused = false;
   raceFinished = false;
@@ -1703,7 +1760,7 @@ function resetRace() {
 }
 
 function recordRacePassing(transponder, decoderTimerMs) {
-  if (!raceActive || !raceStartTime || racePaused) return;
+  if (!raceActive || !raceStartTime || racePaused) return 'paused';
 
   const staggered = isStaggeredMode();
   const timed = hasTimedRace();
@@ -1713,7 +1770,7 @@ function recordRacePassing(transponder, decoderTimerMs) {
     // In mass start with time expired, reject new drivers
     if (!staggered && massTimeExpired) {
       appendRaw('SKIP', `uid=${transponder} race time expired, new driver rejected`);
-      return;
+      return 'late';
     }
     raceLapData[transponder] = {
       firstDecoderTime: decoderTimerMs,
@@ -1734,13 +1791,13 @@ function recordRacePassing(transponder, decoderTimerMs) {
     // Reject passings if driver is already finished
     if (data.driverFinished) {
       appendRaw('SKIP', `uid=${transponder} already finished`);
-      return;
+      return 'finished';
     }
 
     const lapTime = decoderTimerMs - data.lastDecoderTime;
     if (lapTime < getMinLapMs()) {
       appendRaw('SKIP', `uid=${transponder} lap too short (${lapTime}ms < ${getMinLapMs()}ms)`);
-      return;
+      return 'short';
     }
 
     data.laps.push(lapTime);
@@ -1768,6 +1825,7 @@ function recordRacePassing(transponder, decoderTimerMs) {
 
   $('raceEmpty').style.display = 'none';
   renderRaceResults();
+  return raceLapData[transponder].laps.length ? 'lap' : 'start';
 }
 
 function checkTimedFinish() {
