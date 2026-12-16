@@ -1,7 +1,6 @@
-export MODAL_PROFILE ?= rai220
 PY = .venv/bin/python
 
-.PHONY: setup check test local provision backup deploy
+.PHONY: setup check test local backup image status deploy health
 
 setup:
 	uv sync --locked --python 3.12 --group deploy
@@ -9,8 +8,8 @@ setup:
 check:
 	uv lock --check
 	uv export --locked --no-default-groups --no-hashes --no-emit-project --no-header --format requirements-txt | diff - requirements.txt
-	.venv/bin/ruff check server ops tests modal_app.py
-	.venv/bin/ruff format --check server ops tests modal_app.py
+	.venv/bin/ruff check server ops tests
+	.venv/bin/ruff format --check server ops tests
 	node --check archive.js
 	node --check admin/admin.js
 	node --check api-config.js
@@ -22,11 +21,18 @@ test:
 local:
 	$(PY) -m ops.local
 
-provision:
-	$(PY) -m ops.vault setup
-
 backup:
 	$(PY) -m ops.vault backup
 
-deploy: check
-	.venv/bin/modal deploy --strategy recreate modal_app.py
+image: check
+	podman build --platform linux/amd64 --format docker --tag localhost/virage-race:cloud .
+
+status:
+	$(PY) -m ops.deploy
+
+deploy: test image
+	$(PY) -m ops.deploy --publish
+	$(MAKE) health
+
+health:
+	$(PY) -m ops.health

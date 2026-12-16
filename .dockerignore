@@ -1,0 +1,6 @@
+**
+!requirements.txt
+!server/
+!server/*.py
+server/__pycache__/
+server/*.pyc

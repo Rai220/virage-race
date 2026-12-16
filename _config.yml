@@ -3,7 +3,9 @@ exclude:
   - server/
   - ops/
   - tests/
-  - modal_app.py
+  - Dockerfile
+  - .dockerignore
+  - local/
   - Makefile
   - pyproject.toml
   - requirements.txt

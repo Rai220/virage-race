@@ -6,7 +6,7 @@ import time
 
 import requests
 
-from .vault import NAME, keychain
+from .vault import keychain
 
 
 def main():
@@ -15,7 +15,7 @@ def main():
         "--manual", action="store_true", help="Prompt instead of using the local keychain"
     )
     args = parser.parse_args()
-    url = f"https://rai220--{NAME}.eu-west.modal.run/api/v1/"
+    url = "https://virage-race.containerapps.ru/api/v1/"
     origin = "https://krestnikov.org"
     session = requests.Session()
     session.headers["Origin"] = origin
@@ -37,6 +37,24 @@ def main():
         return response.json()
 
     assert request("health") == {"ok": True}
+    for allowed in (origin, "https://rai220.github.io"):
+        for route in ("races", "admin/report"):
+            preflight = session.options(
+                url + route,
+                headers={
+                    "Origin": allowed,
+                    "Access-Control-Request-Method": "POST",
+                    "Access-Control-Request-Headers": "content-type,authorization",
+                },
+                allow_redirects=False,
+                timeout=70,
+            )
+            assert preflight.status_code in (200, 204)
+            assert preflight.headers.get("Access-Control-Allow-Origin") == allowed
+            assert "POST" in preflight.headers["Access-Control-Allow-Methods"]
+            fields = preflight.headers["Access-Control-Allow-Headers"].lower()
+            assert "authorization" in fields and "content-type" in fields
+        print("CORS", allowed, "ok")
     request("admin/report", {}, 401)
     request("admin/race", {}, 401)
     request("admin/browser-name", {}, 401)

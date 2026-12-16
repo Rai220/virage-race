@@ -1,4 +1,4 @@
-"""Optional loopback-only preview. Uses a local vault and no Modal credentials."""
+"""Optional loopback-only preview. Uses a local vault and no cloud credentials."""
 
 import getpass
 import os
@@ -20,7 +20,7 @@ def preview(folder, password):
         (folder / "state-00000000000000000000-init.enc").write_bytes(
             storage.seal(storage.initial(), keyfile.read_bytes())
         )
-    vault = storage.Vault(None, folder, keyfile.read_bytes())
+    vault = storage.Vault(folder, keyfile.read_bytes())
     app = create_app(
         vault, auth.password_hash(password), ["http://127.0.0.1:8791", "http://localhost:8791"]
     )

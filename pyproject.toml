@@ -2,10 +2,16 @@
 name = "virage-race"
 version = "1.0.0"
 requires-python = ">=3.12,<3.14"
-dependencies = ["cryptography>=46", "flask>=3.1,<4"]
+dependencies = [
+    "cryptography>=46",
+    "flask>=3.1,<4",
+    "gunicorn>=23,<27",
+]
 
 [dependency-groups]
-deploy = ["modal>=1.7,<2"]
+deploy = [
+    "boto3>=1.36,<2",
+]
 dev = ["pytest>=8", "ruff", "playwright>=1.55", "requests>=2.32"]
 
 [tool.pytest.ini_options]

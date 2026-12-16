@@ -55,7 +55,7 @@ def batch():
 def vault(tmp_path):
     key = secrets.token_bytes(32)
     (tmp_path / "state-00000000000000000000-init.enc").write_bytes(storage.seal(storage.initial(), key))
-    obj = storage.Vault(Mock(), tmp_path, key)
+    obj = storage.Vault(tmp_path, key)
     yield obj
     obj.db.close()
 
@@ -128,18 +128,22 @@ def test_transaction_and_identity(client, vault):
 
 
 def test_commit_failure_recovery(client, vault):
-    vault.volume.commit.side_effect = [
-        OSError("simulated unavailable volume"),
-        OSError("still down"),
-        None,
-    ]
+    publish = vault.publish
+    vault.publish = Mock(
+        side_effect=[
+            OSError("simulated unavailable volume"),
+            OSError("still down"),
+            None,
+        ]
+    )
     payload = batch()
     assert client.post(SAVE, json=payload).status_code == 503
     assert client.get("/api/v1/health").status_code == 503
+    assert vault.publish.call_count == 2
+    vault.publish = publish
     assert client.post(SAVE, json=payload).status_code == 200
     assert vault.revision == 1
-    assert vault.volume.commit.call_count == 3
-    cold = storage.Vault(vault.volume, vault.mount, vault.key)
+    cold = storage.Vault(vault.mount, vault.key)
     assert cold.db.execute("SELECT count(*) FROM races").fetchone()[0] == 1
     assert cold.db.execute("SELECT count(*) FROM passings").fetchone()[0] == 3
     cold.db.close()
@@ -158,7 +162,7 @@ def test_multiple_clients_and_dedup(vault):
     with ThreadPoolExecutor(max_workers=8) as pool:
         assert list(pool.map(submit, range(8))) == [200] * 8
     assert vault.revision == 5 and len(list(vault.mount.glob("state-*.enc"))) == 4
-    cold = storage.Vault(vault.volume, vault.mount, vault.key)
+    cold = storage.Vault(vault.mount, vault.key)
     assert cold.db.execute("SELECT count(*) FROM races").fetchone()[0] == 5
     cold.db.close()
 
@@ -172,7 +176,7 @@ def test_encryption_and_restore(client, vault):
         storage.restore(blob, secrets.token_bytes(32))
     vault.files[-1].write_bytes(blob[:-1] + bytes([blob[-1] ^ 1]))
     with pytest.raises(InvalidTag):
-        storage.Vault(vault.volume, vault.mount, vault.key)
+        storage.Vault(vault.mount, vault.key)
 
 
 def test_stats_search_and_pagination(client):
@@ -222,7 +226,7 @@ def test_v1_upgrade_keeps_existing_history_and_write_key(tmp_path):
     old.close()
     initial = tmp_path / "state-00000000000000000000-v1.enc"
     initial.write_bytes(original)
-    upgraded = storage.Vault(None, tmp_path, key)
+    upgraded = storage.Vault(tmp_path, key)
     assert upgraded.db.execute("PRAGMA user_version").fetchone()[0] == 1
     assert upgraded.db.execute("SELECT count(*) FROM passings").fetchone()[0] == 3
     assert upgraded.db.execute("SELECT count(*) FROM browser_labels").fetchone()[0] == 0
@@ -230,7 +234,7 @@ def test_v1_upgrade_keeps_existing_history_and_write_key(tmp_path):
     payload["races"] = [finish(1797150100000)]
     upgraded.run(lambda db: ingest(db, payload, api.now_ms()))
     upgraded.db.close()
-    restored = storage.Vault(None, tmp_path, key)
+    restored = storage.Vault(tmp_path, key)
     assert restored.db.execute("SELECT count(*) FROM races").fetchone()[0] == 2
     restored.db.close()
 
@@ -260,7 +264,7 @@ def test_names_are_admin_only_and_survive_cold_start(client, vault):
         assert response.status_code == 200 and response.json["rows"][0]["browser_name"] == "Старт №1"
         assert b"write_hash" not in response.data
     assert post("race", {"race_id": data["races"][0]["id"]}).json["browser_name"] == "Старт №1"
-    cold = storage.Vault(vault.volume, vault.mount, vault.key)
+    cold = storage.Vault(vault.mount, vault.key)
     assert (
         cold.db.execute("SELECT name FROM browser_labels WHERE browser_id=?", (bid,)).fetchone()[0]
         == "Старт №1"
@@ -294,3 +298,42 @@ def test_examples_isolated_from_real_races(client):
     )
     assert post("report", {"scope": "real"})["stats"]["races"] == 1
     assert post("report", {})["stats"]["races"] == 7
+
+
+def test_snapshot_failure_blocks_receipts(client, vault, monkeypatch):
+    payload = batch()
+    real_sync = storage.os.fsync
+    with monkeypatch.context() as patch:
+        patch.setattr(storage.os, "fsync", Mock(side_effect=OSError("sync failed")))
+        assert client.post(SAVE, json=payload).status_code == 503
+        assert vault.revision == 0
+        assert client.get("/api/v1/health").status_code == 503
+    assert storage.os.fsync is real_sync
+    result = client.post(SAVE, json=payload)
+    assert result.json["saved"] == [payload["races"][0]["id"]]
+    cold = storage.Vault(vault.mount, vault.key)
+    assert cold.revision == 1
+    assert cold.db.execute("SELECT count(*) FROM races").fetchone()[0] == 1
+    cold.db.close()
+
+
+def test_stale_writer_refuses_to_publish_and_fork_fails_closed(client, vault):
+    stale = storage.Vault(vault.mount, vault.key)
+    assert client.post(SAVE, json=batch()).status_code == 200
+    with pytest.raises(RuntimeError, match="changed"):
+        stale.run(lambda db: db.execute("INSERT INTO sessions VALUES (?,?)", (b"test", 1)))
+    stale.db.close()
+    fork = vault.mount / "state-00000000000000000001-fork.enc"
+    fork.write_bytes(vault.files[-1].read_bytes())
+    with pytest.raises(RuntimeError, match="Concurrent"):
+        storage.Vault(vault.mount, vault.key)
+
+
+def test_empty_missing_corrupt_mount(tmp_path):
+    with pytest.raises(RuntimeError, match="Uninitialized"):
+        storage.Vault(tmp_path, secrets.token_bytes(32))
+    with pytest.raises(FileNotFoundError):
+        storage.Vault(tmp_path / "missing", secrets.token_bytes(32))
+    (tmp_path / "state-00000000000000000001-bad.enc").write_bytes(b"bad")
+    with pytest.raises(ValueError, match="Invalid snapshot"):
+        storage.Vault(tmp_path, secrets.token_bytes(32))

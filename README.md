@@ -43,7 +43,7 @@ Single-page WebHID app for reading RC transponder passings from CP2110-based dec
 
 The footer shows a random ID stored in IndexedDB for this browser profile. Drivers are identified by transponder and name. Clearing site data changes the ID and discards any unsent finishes.
 
-Timing runs locally. Press **Конец гонки** (End race) to put the completed race into the local queue and submit it in one request. Each finish includes the browser ID, settings, pauses, names, transponder IDs, crossings, lap times and standings. Practice crossings and raw HID logs stay local. If the server is down, continue timing and exporting results. Retry from the footer or finish another race in the same browser. If browser storage is unavailable, keep the tab open until the upload is acknowledged.
+Timing runs locally. The archive API runs on Cloud.ru Container Apps. Press **Конец гонки** (End race) to put the completed race into the local queue and submit it in one request. Each finish includes the browser ID, settings, pauses, names, transponder IDs, crossings, lap times and standings. Practice crossings and raw HID logs stay local. If the server is down, continue timing and exporting results. Retry from the footer or finish another race in the same browser. If browser storage is unavailable, keep the tab open until the upload is acknowledged.
 
 The **Все заезды** link next to the ID opens the archive in a new tab. After signing in, use **Браузеры** to name any browser that has submitted a race. The name follows its ID across all races. Clear the field to remove a name.
 
@@ -64,7 +64,7 @@ For a separate local archive run `make setup` and `make local`, then visit the [
 - `index.html` - timing, decoder and local reports.
 - `archive.js`, `api-config.js` - browser ID, finish queue and API location.
 - `admin/` - static admin client hosted on GitHub Pages.
-- `server/`, `modal_app.py`, `ops/` - backend, database and deployment tools.
+- `server/`, `Dockerfile`, `ops/` - backend, database and deployment tools.
 - `screenshot.png` - interface screenshot used in this README.
 - `docs/` - device photos used in this README.
 

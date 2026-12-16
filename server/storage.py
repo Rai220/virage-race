@@ -1,6 +1,7 @@
-"""Single-writer SQLite. Only complete, authenticated snapshots touch the Modal Volume."""
+"""Single-writer SQLite. Only complete, authenticated snapshots touch the mounted bucket."""
 
 import os
+import re
 import secrets
 import sqlite3
 import threading
@@ -95,43 +96,53 @@ def restore(blob, key):
     return db
 
 
-class Vault:
-    """Retry an interrupted publish before admitting *any* other operation."""
+def snapshots(names):
+    files = sorted(name for name in names if name.startswith("state-") and name.endswith(".enc"))
+    if not files:
+        raise RuntimeError("Uninitialized vault. Import a verified snapshot first.")
+    if any(not re.fullmatch(r"state-[0-9]{20}-[a-z0-9]+\.enc", name) for name in files):
+        raise RuntimeError("Invalid snapshot filename")
+    if len({name.split("-")[1] for name in files}) != len(files):
+        raise RuntimeError("Concurrent writers detected. Check snapshots.")
+    return files
 
-    def __init__(self, volume, mount, key):
+
+class Vault:
+    """Retry an interrupted publish before admitting any other operation."""
+
+    def __init__(self, mount, key):
         self.lock = threading.Lock()
-        self.volume = volume
         self.mount = Path(mount)
         self.key = key
-        if volume:
-            volume.reload()
-        self.files = sorted(self.mount.glob("state-*.enc"))
-        if not self.files:
-            raise RuntimeError("Uninitialized vault. Run setup explicitly.")
-        versions = [int(p.name.split("-")[1]) for p in self.files]
-        if len(set(versions)) != len(versions):
-            raise RuntimeError("Concurrent writers detected. Check snapshots.")
-        self.revision = versions[-1]
+        self.files = [self.mount / name for name in snapshots(os.listdir(self.mount))]
+        self.revision = int(self.files[-1].name.split("-")[1])
         self.db = restore(self.files[-1].read_bytes(), key)
-        self.dirty = False
+        self.pending = None
+
+    def publish(self, path, blob):
+        # S3 mounts do not provide atomic rename. Each revision gets a new object.
+        # Never substitute an empty database or overwrite a different writer's state.
+        names = snapshots(os.listdir(self.mount))
+        others = [name for name in names if name != path.name]
+        if not others or others[-1] != self.files[-1].name:
+            raise RuntimeError("Archive changed under current writer")
+        with path.open("wb") as output:
+            output.write(blob)
+            output.flush()
+            os.fsync(output.fileno())
+        if path.read_bytes() != blob or snapshots(os.listdir(self.mount))[-1] != path.name:
+            raise OSError("Snapshot readback failed")
 
     def flush(self):
-        if not self.dirty:
+        if self.pending is None:
             return
-        # A failed commit can leave the file visible. Reuse its revision on retry.
-        path = self.mount / f"state-{self.revision + 1:020d}-{self.suffix}.enc"
-        if not path.exists():
-            temp = self.mount / f".part-{self.suffix}"
-            temp.write_bytes(seal(self.db.serialize(), self.key))
-            os.replace(temp, path)
-        # Never remove the previously acknowledged snapshot.
+        path = self.pending
+        self.publish(path, seal(self.db.serialize(), self.key))
         for old in self.files[:-3]:
             old.unlink(missing_ok=True)
-        if self.volume:
-            self.volume.commit()
         self.files = [*self.files[-3:], path]
         self.revision += 1
-        self.dirty = False
+        self.pending = None
 
     def run(self, operation):
         with self.lock:
@@ -140,7 +151,7 @@ class Vault:
             with self.db:
                 result = operation(self.db)
             if self.db.total_changes != before:
-                self.suffix = secrets.token_hex(8)
-                self.dirty = True
+                # SQLite serialization sees the committed transaction. Keep the path on any failure.
+                self.pending = self.mount / f"state-{self.revision + 1:020d}-{secrets.token_hex(8)}.enc"
                 self.flush()
             return result

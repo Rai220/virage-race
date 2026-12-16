@@ -1,4 +1,4 @@
-"""The Modal secret contains an Argon2id verifier, never the owner's password."""
+"""Secret Management contains an Argon2id verifier, never the owner's password."""
 
 import hashlib
 import secrets

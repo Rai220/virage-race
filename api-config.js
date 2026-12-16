@@ -5,7 +5,7 @@ const VIRAGE_API = (() => {
       location.replace('https://krestnikov.org' + location.pathname + location.search + location.hash);
       return null;
     }
-    return 'https://rai220--virage-race.eu-west.modal.run/api/v1';
+    return 'https://virage-race.containerapps.ru/api/v1';
   }
   if (['localhost', '127.0.0.1'].includes(location.hostname) && location.port === '8791') {
     return '/api/v1';
