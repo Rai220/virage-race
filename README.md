@@ -40,6 +40,7 @@ Single-page WebHID app for reading RC transponder passings from CP2110-based dec
 
 - [Live timing](https://krestnikov.org/virage-race/)
 - [Local race archive](https://krestnikov.org/virage-race/admin/)
+- [RC driving simulator in 3D](https://krestnikov.org/virage_3d_race/)
 
 Choose mass start, individual timing from the first crossing, or a named lineup with visual prompts for the race director. Select laps and time, fastest lap or fastest three consecutive laps independently. See [timing rules and sources](docs/RACE_RULES.md) in Russian.
 

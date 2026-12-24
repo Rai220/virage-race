@@ -40,6 +40,7 @@
 
 - [Хронометраж](https://krestnikov.org/virage-race/)
 - [Локальный архив заездов](https://krestnikov.org/virage-race/admin/)
+- [3D-симулятор «Вираж»](https://krestnikov.org/virage_3d_race/)
 
 ## Старт и зачёт
 

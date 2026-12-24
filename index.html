@@ -43,10 +43,16 @@
       gap: 16px; margin-bottom: 24px; flex-wrap: wrap;
     }
 
-    .logo { display: flex; align-items: center; gap: 12px; }
+    .logo { display: flex; align-items: center; gap: 12px; margin-right: auto; }
     .logo img { flex-shrink: 0; width: 52px; height: 52px; object-fit: cover; border-radius: 50%; }
     .logo h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.5px; }
     .logo span { color: var(--accent); }
+
+    .sim-link {
+      color: #b3a8ff; font-size: 14px; font-weight: 600;
+      text-decoration: none; white-space: nowrap; padding-block: 6px;
+    }
+    .sim-link:hover, .sim-link:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
 
     .status-badge {
       display: inline-flex; align-items: center; gap: 8px;
@@ -448,7 +454,8 @@
     }
     @media (max-width: 600px) {
       .app { padding: 16px 12px; }
-      header { flex-direction: column; align-items: flex-start; }
+      header { gap: 8px 12px; }
+      .sim-link { font-size: 13px; }
       .controls { flex-direction: column; }
       .controls .field { width: 100%; }
       #raceDurationField { flex-basis: auto; }
@@ -458,6 +465,7 @@
       .race-timer { font-size: 32px; min-width: auto; }
     }
     @media (max-width: 460px) {
+      header .logo { width: 100%; }
       .app-footer { padding-inline: 0; }
     }
   </style>
@@ -471,6 +479,8 @@
         <img src="logo.png" alt="Вираж">
         <h1>Virage <span>Race</span></h1>
       </div>
+      <a class="sim-link" href="https://krestnikov.org/virage_3d_race/" target="_blank" rel="noopener noreferrer"
+         title="Открыть 3D-симулятор «Вираж» в новой вкладке">3D-симулятор <span aria-hidden="true">↗</span></a>
       <div class="status-badge" id="statusBadge">
         <div class="status-dot"></div>
         <span id="statusText">Отключено</span>
