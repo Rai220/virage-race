@@ -8,9 +8,10 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'">
   <title>Данные заездов · Virage Race</title>
   <link rel="icon" href="../logo.png">
-  <link rel="stylesheet" href="admin.css?v=2.1">
-  <script src="../local-archive.js?v=2" defer></script>
-  <script src="admin.js?v=2.1" defer></script>
+  <link rel="stylesheet" href="admin.css?v=3">
+  <script src="../local-archive.js?v=3" defer></script>
+  <script src="reports.js?v=3" defer></script>
+  <script src="admin.js?v=3" defer></script>
 </head>
 <body>
   <main>
@@ -20,13 +21,15 @@
     </header>
     <noscript>Включите JavaScript, чтобы открыть локальный архив.</noscript>
     <section id="live" aria-label="Текущие заезды" hidden></section>
+    <div id="latest" role="status" hidden></div>
     <section id="dashboard">
       <div class="row title"><h1>Архив заездов</h1><small id="timezone"></small></div>
       <div class="row backup">
-        <small>Заезды хранятся в этом браузере. Перед очисткой данных сайта скачайте копию.</small>
+        <small>Данные хранятся в этом браузере. Сохраняйте резервные копии.</small>
         <div class="row tools">
           <button id="backup" disabled>Скачать архив</button>
           <button id="restore" disabled>Импорт из JSON</button>
+          <button id="cleanup" class="danger" disabled>Удалить старые</button>
           <input type="file" id="file" accept=".json,application/json" hidden>
         </div>
       </div>
@@ -54,12 +57,23 @@
             <button data-tab="drivers" aria-pressed="false">Участники</button>
             <button data-tab="passings" aria-pressed="false">Проезды</button>
           </nav>
-          <button id="csv" disabled>Скачать CSV</button>
+          <div class="row tools">
+            <button id="csv" disabled>Скачать CSV</button>
+            <button id="reports" class="primary" disabled>Отчёты</button>
+          </div>
         </div>
         <p id="notice" role="status"></p>
         <div id="rows"></div>
-        <div class="row pager" id="pages" hidden>
-          <button id="prev">← Назад</button><span id="range"></span><button id="next">Далее →</button>
+        <div class="row pagination" id="pages" hidden>
+          <label>Строк на странице
+            <select id="pageSize"><option>10</option><option selected>30</option><option>50</option><option>100</option></select>
+          </label>
+          <span id="range"></span>
+          <div class="row pager">
+            <button id="prev" aria-label="Предыдущая страница">←</button>
+            <div id="pageLinks" class="row"></div>
+            <button id="next" aria-label="Следующая страница">→</button>
+          </div>
         </div>
       </section>
     </section>
@@ -68,7 +82,57 @@
         <h2 id="runTitle">Результаты</h2>
         <button id="close" aria-label="Закрыть">Закрыть</button>
       </div>
+      <div class="row tools run-actions">
+        <button id="rename">Переименовать</button>
+        <button id="deleteOne" class="danger">Удалить заезд</button>
+      </div>
       <div id="run"></div>
+    </dialog>
+    <dialog id="renameDialog" class="compact" aria-labelledby="renameHeading">
+      <form id="renameForm">
+        <h2 id="renameHeading">Переименовать заезд</h2>
+        <label>Новое название<input id="newName" maxlength="120" required autocomplete="off"></label>
+        <small id="renameDate"></small>
+        <p id="renameError" class="error" role="alert"></p>
+        <div class="row tools">
+          <button type="button" id="cancelRename">Отмена</button>
+          <button type="submit" class="primary" id="saveName">Сохранить</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="deleteDialog" class="compact" aria-labelledby="deleteHeading">
+      <h2 id="deleteHeading">Удалить заезд</h2>
+      <div id="cutoffField">
+        <label>Удалить заезды до даты, не включая её<input type="date" id="cutoff"></label>
+        <small>Во всём архиве, независимо от фильтров. Дата старта по местному времени.</small>
+      </div>
+      <p id="deletePreview" role="status"></p>
+      <small>Это действие нельзя отменить. Можно заранее скачать выбранные заезды в JSON.</small>
+      <button id="saveSelection" disabled>Скачать выбранные</button>
+      <p id="deleteError" class="error" role="alert"></p>
+      <div class="row tools">
+        <button id="cancelDelete" autofocus>Отмена</button>
+        <button id="confirmDelete" class="confirm" disabled>Удалить</button>
+      </div>
+    </dialog>
+    <dialog id="reportDialog" aria-labelledby="reportHeading">
+      <div class="row title">
+        <h2 id="reportHeading">Отчёты</h2>
+        <button id="closeReport">Закрыть</button>
+      </div>
+      <div class="row report-controls">
+        <select id="reportKind" aria-label="Вид отчёта">
+          <option value="groups">Сводка по названиям</option>
+          <option value="podiums">Победы и призовые места</option>
+          <option value="fastest">Лучшие круги</option>
+          <option value="protocol">Итоговые протоколы</option>
+        </select>
+        <div class="row tools">
+          <button id="reportCSV">Скачать CSV</button>
+          <button id="printReport" class="primary">Печать / PDF</button>
+        </div>
+      </div>
+      <div id="reportBody"></div>
     </dialog>
   </main>
 </body>

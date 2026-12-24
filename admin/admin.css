@@ -138,3 +138,58 @@ dialog .title { background: var(--panel); padding: 16px 0; border-bottom: 1px so
   td .link { padding: 0; white-space: normal; overflow-wrap: anywhere; }
   #run .row.run-tools .row { flex-wrap: wrap; }
 }
+
+/* Archive actions and reports */
+#latest {
+  margin-top: 16px; padding: 10px 14px; color: var(--good); background: var(--panel);
+  border: 1px solid var(--line); border-radius: 10px; overflow-wrap: anywhere;
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+#latest .dismiss { margin-left: auto; font-size: 13px; min-height: 32px; padding: 4px 10px; }
+#latest .link { text-align: left; }
+.danger { color: #ffaaa5; }
+.confirm { background: #ae3835; color: white; }
+.confirm:hover:not(:disabled) { background: #c43a34; }
+.run-actions { justify-content: flex-start; margin-bottom: 16px; }
+dialog.compact { max-width: min(460px, 94vw); padding: 22px; }
+.compact label, .compact button, .compact small, .compact p { margin-top: 14px; }
+.compact small { display: block; }
+.compact p { overflow-wrap: anywhere; }
+.compact .tools { justify-content: flex-end; }
+.pagination { margin: 16px 0 6px; }
+.pagination label, .pagination .pager, #pageLinks { display: flex; align-items: center; gap: 6px; }
+.pagination label { white-space: nowrap; }
+.pagination select, #reportKind { width: auto; max-width: 100%; margin: 0; }
+.pagination select { min-height: 34px; padding: 6px; }
+.pagination .pager { margin: 0; flex-wrap: nowrap; }
+.pagination button { min-width: 34px; padding: 5px 8px; }
+.pagination button[aria-current=page] { color: white; background: var(--primary); }
+#reportDialog { max-width: min(1220px, 96vw); }
+#reportBody p { margin-top: 12px; overflow-wrap: anywhere; }
+#reportBody .table-wrap { margin-top: 12px; }
+#reportBody td { white-space: normal; overflow-wrap: anywhere; }
+@media(max-width: 640px) {
+  .pagination .pager { width: 100%; justify-content: center; }
+  .pagination .pager, #pageLinks { gap: 3px; }
+  .pagination button { padding: 4px; min-width: 27px; font-size: 12px; }
+  .backup .tools button { flex: 1; padding: 8px 6px; font-size: 13px; }
+  .run-actions button { flex: 1; }
+  #reportKind { width: 100%; }
+}
+@media print {
+  @page { size: landscape; margin: 12mm; }
+  :root { color-scheme: light; }
+  body, main, #reportDialog { background: white; color: black; margin: 0; padding: 0; }
+  main > :not(#reportDialog), #reportDialog button, .report-controls { display: none !important; }
+  #reportDialog[open] { position: static; display: block; max-width: none; max-height: none; border: none; overflow: visible; }
+  #reportDialog::backdrop { background: transparent; }
+  #reportDialog .title { position: static; background: white; }
+  #reportBody .muted, #reportBody th { color: #333; }
+  #reportBody .table-wrap { overflow: visible; }
+  #reportBody table { display: table; font-size: 10pt; }
+  #reportBody thead { position: static; clip-path: none; display: table-header-group; }
+  #reportBody tbody { display: table-row-group; }
+  #reportBody tr { display: table-row; break-inside: avoid; }
+  #reportBody td, #reportBody th { padding: 6px; overflow: visible; border-bottom: 1px solid #bbb; white-space: normal; }
+  #reportBody td::before { display: none; }
+}

@@ -12,6 +12,7 @@ FILES = {
     "admin/index.html",
     "admin/admin.css",
     "admin/admin.js",
+    "admin/reports.js",
 }
 
 

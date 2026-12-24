@@ -12,6 +12,7 @@ check:
 	.venv/bin/ruff format --check server ops tests
 	node --check local-archive.js
 	node --check admin/admin.js
+	node --check admin/reports.js
 	git diff --check
 
 test:

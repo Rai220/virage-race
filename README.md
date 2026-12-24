@@ -47,6 +47,10 @@ Timing, names and race records stay in the browser. The app never uploads them. 
 
 Open **Все заезды** (All races) to view results and crossings without signing in. Filter by race name, date, start mode, driver or transponder. Older records appear as **Без названия** (Untitled). CSV includes all pages of the filtered section. Displayed times are local. CSV timestamps use UTC and durations are in milliseconds.
 
+Open a race by name to rename or delete it. **Удалить старые** selects races from the entire archive before the selected local date, ignoring filters. Review the count and save a copy before confirming deletion. Use the page controls to jump between pages or change the page size.
+
+**Отчёты** offers summaries by race name, podium counts, fastest laps and standings. Reports use the applied filters across all pages and support CSV and printing to PDF. The original **Отчёт** button remains available on the timing page.
+
 Choose **Скачать архив** to download all races as JSON. Use **Импорт из JSON** to restore them in another profile or on another machine. Import skips existing race IDs. Clearing site data or closing a private session can erase the local archive. Keep backups.
 
 When upgrading, finish any race and close old tabs. The new version retains queued races in the same profile. To bring in older races stored only on the retired service, use a local backup.

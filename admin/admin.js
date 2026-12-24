@@ -2,6 +2,7 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const SIZE = 30;
+  let pageSize = SIZE, detailId, latestId;
   const raceName = race => race.name?.trim() || 'Без названия';
   const statuses = { start: 'Старт', lap: 'Круг', paused: 'Пауза', finished: 'После финиша', late: 'Время вышло', short: 'Короткий круг' };
   const mode = value => value === 'staggered' ? 'Раздельный' : 'Массовый';
@@ -127,8 +128,21 @@
         data.rows.map(r => [raceLink(r), date(r.at, true), r.driver, '#' + r.tid,
           statuses[r.status], r.lap_no || '—', time(r.lap_ms)])));
     }
-    $('pages').hidden = !offset && !data.more;
-    $('range').textContent = (offset + 1) + '–' + (offset + data.rows.length);
+    $('pages').hidden = rows.length <= 10 && pageSize === SIZE;
+    $('range').textContent = rows.length ? (offset + 1) + '–' + (offset + data.rows.length) + ' из ' + rows.length : '0 строк';
+    const last = Math.ceil(rows.length / pageSize);
+    const current = offset / pageSize + 1;
+    const links = $('pageLinks');
+    links.replaceChildren();
+    let previous = 0;
+    for (let number = 1; number <= last; number++) {
+      if (number !== 1 && number !== last && Math.abs(number - current) > 1) continue;
+      if (number > previous + 1) links.append(node('small', '…'));
+      const link = button(number, () => changePage((number - 1) * pageSize), '');
+      if (number === current) link.setAttribute('aria-current', 'page');
+      links.append(link);
+      previous = number;
+    }
     $('prev').disabled = !offset;
     $('next').disabled = !data.more;
     $('csv').disabled = !data.rows.length;
@@ -188,11 +202,11 @@
     }
   }
 
-  function report() {
+  function report(section) {
     const stats = {...counters(), races: 0};
     const chips = new Set();
     const drivers = new Map();
-    rows = [];
+    let rows = [];
     const {from, until, mode, driver: query} = filters;
     for (const race of races.values()) {
       if (race.started_at < from || race.started_at >= until || (mode && mode !== race.mode)) continue;
@@ -209,8 +223,8 @@
         matched.add(p.tid);
         count(stats, p);
         count(summary, p);
-        if (tab === 'passings') rows.push({...p, ...base, driver, signal_name: p.name});
-        if (tab === 'drivers') {
+        if (section === 'passings') rows.push({...p, ...base, driver, signal_name: p.name});
+        if (section === 'drivers') {
           const key = p.tid + ':' + driver;
           if (!drivers.has(key)) drivers.set(key, {
             ...counters(), tid: p.tid, driver, races: 0, sum: 0, first_at: p.at, last_at: p.at,
@@ -225,25 +239,26 @@
       }
       if (!matched.size) continue;
       stats.races++;
-      if (tab === 'races') {
+      if (section === 'races') {
         const [winner] = race.results;
         rows.push({...base, ...summary, elapsed_ms: race.elapsed_ms, limit_ms: race.limit_ms,
           drivers: matched.size, winner: winner?.name, winner_laps: winner?.laps});
-      } else if (tab === 'results') {
+      } else if (section === 'results') {
         for (const r of race.results) if (matched.has(r.tid)) rows.push({...r, ...base, driver: r.name});
       }
     }
-    if (tab === 'drivers') {
+    if (section === 'drivers') {
       rows = Array.from(drivers.values()).sort((a,b) => b.last_at - a.last_at);
       for (const d of rows) d.avg_ms = d.laps ? Math.round(d.sum / d.laps) : null;
     }
     stats.drivers = chips.size;
-    return stats;
+    return {rows, stats};
   }
 
   function page(next, stats) {
-    offset = next;
-    render({stats, rows: rows.slice(offset, offset + SIZE), more: offset + SIZE < rows.length});
+    const last = Math.max(0, Math.ceil(rows.length / pageSize) - 1);
+    offset = Math.min(last * pageSize, Math.max(0, next));
+    render({stats, rows: rows.slice(offset, offset + pageSize), more: offset + pageSize < rows.length});
   }
 
   async function apply(refresh = false) {
@@ -269,9 +284,15 @@
       $('raceNames').replaceChildren(...names.map(name => new Option(name, name)));
       $('backup').disabled = !races.size;
       $('restore').disabled = false;
-      const stats = report();
-      page(refresh && offset < rows.length ? offset : 0, stats);
-      note('notice', tab === 'races' && filters.driver ? 'Первое место указано по всему заезду.' : '');
+      const dataSet = report(tab);
+      rows = dataSet.rows;
+      page(refresh ? offset : 0, dataSet.stats);
+      $('cleanup').disabled = !races.size;
+      $('reports').disabled = !dataSet.stats.races;
+      const hint = 'Нажмите название заезда, чтобы открыть протокол, переименовать или удалить заезд.';
+      note('notice', tab === 'races' && rows.length ?
+        hint + (filters.driver ? ' Первое место указано по всему заезду.' : '') : '');
+      updateDialogs();
     } catch {
       if (current === revision) note('notice', 'Не удалось открыть архив. Проверьте доступ к хранилищу браузера.', true);
     }
@@ -279,8 +300,17 @@
 
   $('filters').onsubmit = e => { e.preventDefault(); apply(); };
   $('clear').onclick = () => { $('filters').reset(); apply(); };
-  $('prev').onclick = () => page(Math.max(0, offset - SIZE));
-  $('next').onclick = () => page(offset + SIZE);
+  function changePage(next) {
+    page(next);
+    const toolbar = document.querySelector('.toolbar');
+    if (toolbar.getBoundingClientRect().top < 0) toolbar.scrollIntoView();
+  }
+  $('prev').onclick = () => changePage(offset - pageSize);
+  $('next').onclick = () => changePage(offset + pageSize);
+  $('pageSize').onchange = () => {
+    pageSize = Number($('pageSize').value);
+    changePage(0);
+  };
   document.querySelectorAll('[data-tab]').forEach(b => {
     b.onclick = () => { tab = b.dataset.tab; apply(); };
   });
@@ -337,7 +367,10 @@
   const requestLive = () => window.raceArchive?.notify('request-live');
   if (window.raceArchive?.channel) {
     raceArchive.channel.addEventListener('message', ({data}) => {
-      if (data?.type === 'archive-changed') apply(true);
+      if (data?.type === 'archive-changed') {
+        if (data.savedId) latestId = data.savedId;
+        apply(true);
+      }
       if (data?.type === 'end') endLive(data.id);
       if (data?.type === 'live') renderLive(data);
     });
@@ -378,7 +411,7 @@
     const holder = node('div');
     const controls = node('div', null, 'row');
     controls.append(select, button('CSV заезда', () => saveCSV('passings',
-      race.passings.map(p => ({...p, race_id: race.id, race_name: raceName(race), started_at: race.started_at,
+      race.passings.map(p => ({...p, race_id: race.id, race_name: raceName(races.get(race.id) || race), started_at: race.started_at,
         mode: race.mode,
         driver: drivers.get(p.tid), signal_name: p.name}))), ''));
     tools.append(node('h3', 'Проезды'), controls);
@@ -403,12 +436,112 @@
   }
 
   function openRace(id) {
+    if (!races.has(id)) return;
+    detailId = id;
     renderRace(races.get(id));
     $('detail').showModal();
     $('detail').scrollTop = 0;
   }
   $('close').onclick = () => $('detail').close();
-  $('detail').onclose = () => $('run').replaceChildren();
+  $('detail').onclose = () => {
+    detailId = null;
+    $('run').replaceChildren();
+  };
+
+  function updateDialogs() {
+    // Keep an open protocol on its current driver and page when another race finishes.
+    const selected = races.get(detailId);
+    if ($('detail').open) {
+      if (!selected) $('detail').close();
+      else $('runTitle').textContent = raceName(selected) + ' · ' + date(selected.started_at);
+    }
+    const latest = races.get(latestId);
+    $('latest').hidden = !latest;
+    if (latest) {
+      $('latest').replaceChildren('Сохранён заезд ',
+        button(raceName(latest) + ' · ' + date(latest.started_at), () => openRace(latest.id)),
+        button('Скрыть', () => { latestId = null; $('latest').hidden = true; }, 'dismiss'));
+    }
+    if ($('reportDialog').open) showReport();
+  }
+
+  let editing;
+  $('rename').onclick = () => {
+    editing = races.get(detailId);
+    $('newName').value = editing.name || '';
+    $('renameDate').textContent = 'Будет изменён только заезд от ' + date(editing.started_at) + '.';
+    note('renameError', '');
+    $('renameDialog').showModal();
+    $('newName').select();
+  };
+  $('cancelRename').onclick = () => $('renameDialog').close();
+  $('renameForm').onsubmit = async e => {
+    e.preventDefault();
+    if ($('saveName').disabled) return;
+    $('saveName').disabled = true;
+    try {
+      await raceArchive.rename(editing, $('newName').value);
+      $('renameDialog').close();
+      await apply(true);
+    } catch (error) {
+      note('renameError', error.message, true);
+    } finally { $('saveName').disabled = false; }
+  };
+
+  let selection = [];
+  function previewDelete(items) {
+    selection = items;
+    $('confirmDelete').disabled = $('saveSelection').disabled = !items.length;
+    $('confirmDelete').textContent = items.length ? 'Удалить (' + items.length + ')' : 'Удалить';
+    const passes = items.reduce((sum, race) => sum + race.passings.length, 0);
+    const first = items[items.length - 1];
+    const preview = items.length === 1 ? raceName(first) + ' · ' + date(first.started_at)
+      : items.length ? 'Заездов — ' + items.length + ' · ' + date(first.started_at) + ' — ' + date(items[0].started_at)
+      : $('cutoff').value ? 'До этой даты заездов нет.' : 'Выберите дату для подсчёта заездов.';
+    $('deletePreview').textContent = preview + (items.length ? ' · Проездов ' + passes : '');
+    note('deleteError', '');
+  }
+
+  function askDelete(single) {
+    $('deleteHeading').textContent = single ? 'Удалить заезд?' : 'Удалить старые заезды';
+    $('cutoffField').hidden = single;
+    $('cutoff').value = '';
+    previewDelete(single ? [races.get(detailId)] : []);
+    $('deleteDialog').showModal();
+  }
+  $('deleteOne').onclick = () => askDelete(true);
+  $('cleanup').onclick = () => askDelete(false);
+  $('cutoff').oninput = () => {
+    const before = new Date($('cutoff').value + 'T00:00:00').getTime();
+    previewDelete(Array.from(races.values()).filter(r => r.started_at < before));
+  };
+  $('cancelDelete').onclick = () => $('deleteDialog').close();
+  $('deleteDialog').onclose = () => { selection = []; };
+  $('saveSelection').onclick = async () => {
+    // Download the stored snapshots without the extra fields derived for display.
+    const selected = new Set(selection.map(r => r.id));
+    try {
+      const originals = (await raceArchive.all()).filter(r => selected.has(r.id));
+      if (originals.length !== selected.size) throw new Error();
+      raceArchive.download(originals);
+    } catch {
+      note('deleteError', 'Не удалось получить все записи. Откройте окно заново.', true);
+    }
+  };
+  $('confirmDelete').onclick = async () => {
+    if (!selection.length || $('confirmDelete').disabled) return;
+    const count = selection.length;
+    $('confirmDelete').disabled = $('cutoff').disabled = true;
+    try {
+      await raceArchive.remove(selection);
+      $('deleteDialog').close();
+      note('backupStatus', 'Удалено заездов — ' + count + '.');
+      await apply(true);
+    } catch (error) {
+      note('deleteError', error.message, true);
+      await apply(true);
+    } finally { $('cutoff').disabled = false; }
+  };
 
   // Quote separators and disarm spreadsheet formulas.
   function csvField(value) {
@@ -423,8 +556,7 @@
     drivers: ['tid','driver','races','passings','laps','best_ms','avg_ms','first_at','last_at'],
     passings: ['race_id','race_name','started_at','mode','n','at','decoder_ms','tid','driver','signal_name','status','lap_no','lap_ms','minimum_ms'],
   };
-  function saveCSV(section, data) {
-    const keys = specs[section];
+  function saveCSV(section, data, keys = specs[section]) {
     const blob = new Blob(['\uFEFF', keys.join(','), '\r\n', ...data.map(row =>
       keys.map(k => csvField((k.endsWith('_at') || k === 'at') ? new Date(row[k]).toISOString() : row[k])).join(',') + '\r\n'
     )], { type: 'text/csv;charset=utf-8' });
@@ -434,6 +566,42 @@
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
+  function reportValue(key, value) {
+    if (key.endsWith('_ms')) return time(value);
+    if (key.endsWith('_at')) return date(value);
+    if (key === 'tid') return '#' + value;
+    if (key === 'mode') return mode(value);
+    return value;
+  }
+
+  function showReport() {
+    const kind = $('reportKind').value;
+    const source = report(kind === 'groups' ? 'races' : 'results');
+    const result = buildRaceReport(kind, source.rows);
+    const keys = Object.keys(result.columns);
+    const caption = ['Заездов ' + source.stats.races];
+    if (filters.name) caption.push('Название «' + filters.name + '»');
+    if (filters.from != null) caption.push('С ' + date(filters.from).split(' ')[0]);
+    if (filters.until != null) caption.push('По ' + date(filters.until - 1).split(' ')[0]);
+    if (filters.mode) caption.push(mode(filters.mode) + ' старт');
+    if (filters.driver) caption.push('Участник «' + filters.driver + '»');
+    $('reportHeading').textContent = $('reportKind').selectedOptions[0].textContent;
+    $('reportBody').replaceChildren(node('p', caption.join(' · ')), node('p', result.description, 'muted'),
+      result.rows.length ? table(Object.values(result.columns),
+        result.rows.map(r => keys.map(k => reportValue(k, r[k])))) :
+        node('div', 'Нет данных для этого отчёта.', 'empty'));
+    $('reportCSV').disabled = $('printReport').disabled = !result.rows.length;
+    $('reportCSV').onclick = () => saveCSV(kind, result.rows, keys);
+  }
+
+  $('reports').onclick = () => {
+    showReport();
+    $('reportDialog').showModal();
+    $('reportDialog').scrollTop = 0;
+  };
+  $('reportKind').onchange = showReport;
+  $('printReport').onclick = () => window.print();
+  $('closeReport').onclick = () => $('reportDialog').close();
   $('csv').onclick = () => saveCSV(tab, rows);
   $('backup').onclick = async () => {
     try { raceArchive.download(await raceArchive.all()); }

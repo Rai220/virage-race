@@ -98,7 +98,7 @@ window.raceArchive = (() => {
     else show('Сохраняем заезд в браузере…');
     try {
       await transaction('readwrite', store => store.add(race));
-      notify('archive-changed');
+      notify('archive-changed', {savedId: race.id});
       unsaved.splice(unsaved.indexOf(race), 1);
       if (!unsaved.length) {
         fallback.hidden = true;
@@ -136,5 +136,39 @@ window.raceArchive = (() => {
     return added;
   }
 
-  return {finish, all, download, merge, raceId, channel, notify};
+  // Re-read in the same transaction as the edit. Never resurrect a deleted race
+  // or silently overwrite a rename made in a different tab.
+  async function change(records, newName) {
+    let conflict = false;
+    try {
+      await transaction('readwrite', store => {
+        for (const entry of records) {
+          const read = store.get(entry.id);
+          read.onsuccess = () => {
+            const current = read.result;
+            if (!current || current.started_at !== entry.started_at || current.name !== entry.name) {
+              conflict = true;
+              store.transaction.abort();
+              return;
+            }
+            if (newName === null) store.delete(entry.id);
+            else store.put({...current, name: newName});
+          };
+        }
+      });
+    } catch (error) {
+      if (conflict) throw new Error('Архив изменился в другой вкладке. Проверьте выбор ещё раз.');
+      throw error;
+    }
+    notify('archive-changed');
+  }
+
+  function rename(race, name) {
+    const value = name.trim();
+    if (!value || value.length > 120) throw new Error('Введите название от 1 до 120 символов.');
+    return change([race], value);
+  }
+
+  return {finish, all, download, merge, raceId, channel, notify, rename,
+    remove: records => change(records, null)};
 })();

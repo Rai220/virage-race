@@ -497,6 +497,7 @@ def test_live_standings_and_named_history_across_tabs(running):
     page.locator("#raceStopBtn").click()
     saved(page)
     expect(live).to_be_hidden()
+    expect(viewer.locator("#latest")).to_contain_text("Кубок · Отбор")
     expect(viewer.locator("#raceName")).to_have_value("ФИНАЛ")
     expect(viewer.locator("#rows tbody tr")).to_have_count(1)
     expect(viewer.locator("#rows")).to_contain_text("Кубок · Финал")
@@ -538,3 +539,141 @@ def test_name_in_reports_and_downloads(running):
     with page.expect_download() as backup:
         page.locator("#backup").click()
     assert json.loads(backup.value.path().read_text())["races"][0]["name"] == title
+
+
+def load_sample_archive(page, count):
+    from server.examples import example
+
+    page.goto(URL + "admin/")
+    expect(page.locator("#restore")).to_be_enabled()
+    first = page.evaluate("new Date('2026-01-01T12:00:00').getTime()")
+    runs = [
+        dict(
+            example(first + i * 86400000, [(111, "Ира"), (222, "Лев")], i),
+            name="Финал" if i % 2 else "Кубок",
+        )
+        for i in range(count)
+    ]
+    page.locator("#file").set_input_files(
+        dict(
+            name="races.json",
+            mimeType="application/json",
+            buffer=json.dumps({"format": "virage-race-v1", "races": runs}).encode(),
+        )
+    )
+    expect(page.locator("#stats strong").first).to_have_text(str(count))
+    return runs
+
+
+def test_rename_delete_sync_and_undo_by_import(running):
+    archive = running
+    runs = load_sample_archive(archive, 3)
+    peer = archive.context.new_page()
+    peer.goto(URL + "admin/")
+    for page in (archive, peer):
+        page.locator("#rows .race-link button").first.click()
+    archive.locator("#rename").click()
+    archive.locator("#newName").fill("  ")
+    archive.locator("#saveName").click()
+    expect(archive.locator("#renameError")).to_contain_text("Введите название")
+    archive.locator("#newName").fill("  Кубок <A>  ")
+    archive.locator("#saveName").click()
+    for page in (archive, peer):
+        expect(page.locator("#runTitle")).to_contain_text("Кубок <A>")
+        expect(page.locator("#rows .race-link button").last).to_have_text("Кубок")
+    stored = archive.evaluate("raceArchive.all()")
+    assert sorted(stored, key=lambda r: r["started_at"]) == [
+        runs[0],
+        runs[1],
+        {**runs[2], "name": "Кубок <A>"},
+    ]
+    archive.locator("#deleteOne").click()
+    archive.locator("#cancelDelete").click()
+    assert len(archive.evaluate("raceArchive.all()")) == 3
+    archive.locator("#deleteOne").click()
+    with archive.expect_download() as download:
+        archive.locator("#saveSelection").click()
+    assert json.loads(download.value.path().read_text())["races"] == [{**runs[2], "name": "Кубок <A>"}]
+    archive.locator("#confirmDelete").click()
+    for page in (archive, peer):
+        expect(page.locator("#detail")).to_be_hidden()
+        expect(page.locator("#rows tbody tr")).to_have_count(2)
+    archive.locator("#file").set_input_files(
+        dict(name="restore.json", mimeType="application/json", buffer=download.value.path().read_bytes())
+    )
+    expect(peer.locator("#rows tbody tr")).to_have_count(3)
+    expect(peer.locator("#rows")).to_contain_text("Кубок <A>")
+
+
+def test_delete_cutoff_and_concurrent_rename(running):
+    page = running
+    runs = load_sample_archive(page, 4)
+    page.locator("#cleanup").click()
+    expect(page.locator("#confirmDelete")).to_be_disabled()
+    page.locator("#cutoff").fill("2026-01-03")
+    expect(page.locator("#confirmDelete")).to_have_text("Удалить (2)")
+    peer = page.context.new_page()
+    peer.goto(URL + "admin/")
+    peer.locator("#rows .race-link button").last.click()
+    peer.locator("#rename").click()
+    peer.locator("#newName").fill("Новая редакция")
+    peer.locator("#saveName").click()
+    expect(peer.locator("#runTitle")).to_contain_text("Новая редакция")
+    page.locator("#confirmDelete").click()
+    expect(page.locator("#deleteError")).to_contain_text("Архив изменился")
+    assert len(page.evaluate("raceArchive.all()")) == 4
+    page.locator("#cancelDelete").click()
+    page.locator("#cleanup").click()
+    page.locator("#cutoff").fill("2026-01-03")
+    page.locator("#confirmDelete").click()
+    expect(page.locator("#rows tbody tr")).to_have_count(2)
+    page.reload()
+    assert sorted(page.evaluate("raceArchive.all()"), key=lambda r: r["started_at"]) == runs[2:]
+
+
+def test_reports_all_pages_and_filters(running):
+    import csv
+    import io
+
+    page = running
+    runs = load_sample_archive(page, 41)
+    page.locator("#pageSize").select_option("10")
+    expect(page.locator("#range")).to_have_text("1–10 из 41")
+    page.locator("#pageLinks button").last.click()
+    expect(page.locator("#range")).to_have_text("41–41 из 41")
+    expect(page.locator("#next")).to_be_disabled()
+    page.locator("#reports").click()
+
+    def report_csv(kind):
+        page.locator("#reportKind").select_option(kind)
+        with page.expect_download() as download:
+            page.locator("#reportCSV").click()
+        return list(csv.DictReader(io.StringIO(download.value.path().read_text(encoding="utf-8-sig"))))
+
+    groups = report_csv("groups")
+    assert {r["race_name"]: int(r["races"]) for r in groups} == {"Кубок": 21, "Финал": 20}
+    assert sum(int(r["laps"]) for r in groups) == sum(d["laps"] for run in runs for d in run["results"])
+    podiums = report_csv("podiums")
+    assert len(podiums) == 2
+    for driver in podiums:
+        assert int(driver["wins"]) == sum(run["results"][0]["name"] == driver["driver"] for run in runs)
+        assert int(driver["podiums"]) == 41
+    fastest = report_csv("fastest")
+    assert len(fastest) == 2
+    for driver in fastest:
+        assert int(driver["best_ms"]) == min(
+            p["lap_ms"]
+            for run in runs
+            for p in run["passings"]
+            if p["name"] == driver["driver"] and p["status"] == "lap"
+        )
+    assert len(report_csv("protocol")) == 82
+    page.locator("#closeReport").click()
+    page.locator("#raceName").fill("финал")
+    page.locator("#driver").fill("#222")
+    page.locator("#apply").click()
+    expect(page.locator("#stats strong").first).to_have_text("20")
+    page.locator("#reports").click()
+    assert len(report_csv("protocol")) == 20
+    assert report_csv("fastest")[0]["driver"] == "Лев"
+    assert len(report_csv("groups")) == 1
