@@ -4,8 +4,9 @@
   const SIZE = 30;
   let pageSize = SIZE, detailId, latestId;
   const raceName = race => race.name?.trim() || 'Без названия';
-  const statuses = { start: 'Старт', lap: 'Круг', paused: 'Пауза', finished: 'После финиша', late: 'Время вышло', short: 'Короткий круг' };
-  const mode = value => value === 'staggered' ? 'Раздельный' : 'Массовый';
+  const statuses = { early: 'До вызова', unlisted: 'Вне списка', timeout: 'За лимитом', start: 'Старт', lap: 'Круг', paused: 'Пауза', finished: 'После финиша', late: 'Время вышло', short: 'Короткий круг' };
+  const mode = value => raceRules.starts[value];
+  const scoring = value => raceRules.scores[value || 'laps'];
   const pad = (n, width = 2) => String(n).padStart(width, '0');
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   let tab = 'races', offset = 0, filters = {}, rows = [], revision = 0;
@@ -68,7 +69,7 @@
 
   function readFilters() {
     const values = {
-      mode: $('mode').value, driver: $('driver').value.trim().toLowerCase(),
+      mode: $('mode').value, scoring: $('scoring').value, driver: $('driver').value.trim().toLowerCase(),
       name: $('raceName').value.trim().toLowerCase(),
     };
     if ($('from').value) values.from = new Date($('from').value + 'T00:00:00').getTime();
@@ -83,6 +84,18 @@
     const block = node('div', null, 'metric');
     block.append(node('strong', value), node('span', label));
     return block;
+  }
+
+  function winnerText(r) {
+    if (!r.winner) return '—';
+    const value = r.scoring === 'laps' ? r.winner_laps + ' кр.' : time(r.winner_ms);
+    return r.winner + ' · ' + value;
+  }
+
+  function formatRules(r) {
+    const wrap = node('div', mode(r.mode));
+    wrap.append(node('small', scoring(r.scoring)));
+    return wrap;
   }
 
   function render(data) {
@@ -106,9 +119,9 @@
       $('rows').replaceChildren(empty);
     } else if (tab === 'races') {
       $('rows').replaceChildren(table(
-        ['Заезд', 'Режим', 'Время', 'Чипов', 'Проездов', 'Кругов', 'Лучший круг', 'Первое место'],
-        data.rows.map(r => [raceLink(r), mode(r.mode), time(r.elapsed_ms),
-          r.drivers, r.passings, r.laps, node('span', time(r.best_ms), 'fast'), r.winner ? r.winner + ' · ' + r.winner_laps : '—'])));
+        ['Заезд', 'Старт и зачёт', 'Время', 'Чипов', 'Проездов', 'Кругов', 'Лучший круг', 'Первое место'],
+        data.rows.map(r => [raceLink(r), formatRules(r), time(r.elapsed_ms),
+          r.drivers, r.passings, r.laps, node('span', time(r.best_ms), 'fast'), winnerText(r)])));
     } else if (tab === 'results') {
       $('rows').replaceChildren(table(
         ['Заезд', 'Место', 'Участник', 'Чип', 'Круги', 'Лучший', 'Средний', '3 подряд', 'Общее'],
@@ -154,7 +167,11 @@
     const driver = r => integer(r.tid) && typeof r.name === 'string';
     return typeof race.id === 'string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(race.id)
       && (race.name == null || (typeof race.name === 'string' && race.name.length <= 120))
-      && ['mass', 'staggered'].includes(race.mode)
+      && Object.keys(raceRules.starts).includes(race.mode)
+      && (race.scoring === undefined || Object.keys(raceRules.scores).includes(race.scoring))
+      && (race.grace_ms === undefined || (integer(race.grace_ms) && race.grace_ms >= 0))
+      && (race.mode !== 'named' || (integer(race.interval_ms) && race.interval_ms > 0
+        && Array.isArray(race.lineup) && race.lineup.length && race.lineup.every(driver)))
       && timestamp(race.started_at) && timestamp(race.ended_at)
       && [race.elapsed_ms, race.minimum_ms, race.limit_ms, race.start_decoder_ms].every(integer)
       && Array.isArray(race.pauses) && race.pauses.every(pair =>
@@ -177,17 +194,11 @@
     });
     race.results.forEach((r, index) => {
       const laps = byChip.get(r.tid) || [];
+      Object.assign(r, raceRules.metrics(laps));
       r.position = index + 1;
-      r.last_ms = laps[laps.length - 1] ?? null;
-      r.best_ms = r.best3_ms = null;
-      let sum = 0;
-      for (let i = 0; i < laps.length; i++) {
-        sum += laps[i];
-        r.best_ms = Math.min(r.best_ms ?? Infinity, laps[i]);
-        if (i >= 2) r.best3_ms = Math.min(r.best3_ms ?? Infinity, laps[i] + laps[i-1] + laps[i-2]);
-      }
-      r.avg_ms = laps.length ? Math.round(sum / laps.length) : null;
     });
+    // The pre-scoring archive stores its official order, including its original time base.
+    if (race.scoring) raceRules.rank(race.results, race.scoring);
   }
 
   function counters() {
@@ -210,9 +221,11 @@
     const {from, until, mode, driver: query} = filters;
     for (const race of races.values()) {
       if (race.started_at < from || race.started_at >= until || (mode && mode !== race.mode)) continue;
+      const rule = race.scoring || 'laps';
+      if (filters.scoring && filters.scoring !== rule) continue;
       const name = raceName(race);
       if (filters.name && !name.toLowerCase().includes(filters.name)) continue;
-      const base = {race_id: race.id, race_name: name, started_at: race.started_at, mode: race.mode};
+      const base = {race_id: race.id, race_name: name, started_at: race.started_at, mode: race.mode, scoring: rule};
       const names = new Map(race.results.map(r => [r.tid, r.name]));
       const summary = counters();
       const matched = new Set();
@@ -240,9 +253,11 @@
       if (!matched.size) continue;
       stats.races++;
       if (section === 'races') {
-        const [winner] = race.results;
+        const winners = race.results.filter(r => r.position === 1);
+        const [winner] = winners;
         rows.push({...base, ...summary, elapsed_ms: race.elapsed_ms, limit_ms: race.limit_ms,
-          drivers: matched.size, winner: winner?.name, winner_laps: winner?.laps});
+          drivers: matched.size, winner: winners.map(r => r.name).join(' / '), winner_laps: winner?.laps,
+          winner_ms: rule === 'best3' ? winner?.best3_ms : rule === 'bestLap' ? winner?.best_ms : winner?.total_ms});
       } else if (section === 'results') {
         for (const r of race.results) if (matched.has(r.tid)) rows.push({...r, ...base, driver: r.name});
       }
@@ -319,7 +334,7 @@
     return table(['Место','Участник','Чип','Круги','Последний','Лучший','Средний','3 подряд','Общее','Статус'],
       results.map(r => [
         r.position, r.name, '#' + r.tid, r.laps, time(r.last_ms), node('span', time(r.best_ms), 'fast'),
-        time(r.avg_ms), time(r.best3_ms), time(r.total_ms), r.finished ? 'Финиш' : live ? (r.status === 'last-lap' ? 'Последний круг' : 'На трассе') : 'Стоп',
+        time(r.avg_ms), time(r.best3_ms), time(r.total_ms), r.timed_out ? 'Время вышло' : r.finished ? 'Финиш' : live ? (r.status === 'last-lap' ? 'Последний круг' : 'На трассе') : 'Стоп',
       ]));
   }
 
@@ -354,7 +369,8 @@
     const header = node('div', null, 'row');
     const heading = node('div', null, 'live-heading');
     heading.append(node('span', race.status, 'live-state'), node('h2', race.name),
-      node('small', mode(race.mode) + ' старт · ' + date(race.started_at) + ' · Проездов ' + race.passings));
+      node('small', mode(race.mode) + ' · ' + scoring(race.scoring) + ' · ' + date(race.started_at) + ' · Проездов ' + race.passings));
+    if (race.call) heading.append(node('p', race.call + (race.next ? ' · ' + race.next : ''), 'call'));
     const clock = node('div', null, 'live-clock');
     header.append(heading, clock);
     panel.replaceChildren(header, race.standings.length ?
@@ -391,13 +407,18 @@
     const meta = node('div', null, 'meta');
     const paused = race.pauses.reduce((sum, [a,b]) => sum + b - a, 0);
     for (const [label, value] of [
-      ['Старт', mode(race.mode)], ['Лимит', race.limit_ms ? time(race.limit_ms) : 'Без лимита'],
+      ['Старт', mode(race.mode)], ['Зачёт', scoring(race.scoring)], ['Лимит', race.limit_ms ? time(race.limit_ms) : 'Без лимита'],
       ['Время гонки', time(race.elapsed_ms)], ['На паузе', time(paused)],
       ['Мин. круг', time(race.minimum_ms)], ['Остановка', date(race.ended_at)],
     ]) {
       const pair = node('span', label + ' ');
       pair.append(node('strong', value));
       meta.append(pair);
+    }
+    if (race.grace_ms) meta.append(node('span', 'На последний круг ' + race.grace_ms / 1000 + ' с'));
+    if (race.mode === 'named') {
+      const lineup = race.lineup.map(d => d.name + ' #' + d.tid).join(' → ');
+      meta.append(node('p', 'Вызов каждые ' + race.interval_ms / 1000 + ' с · ' + lineup, 'lineup'));
     }
     const order = standings(race.results);
     const tools = node('div', null, 'row run-tools');
@@ -412,7 +433,7 @@
     const controls = node('div', null, 'row');
     controls.append(select, button('CSV заезда', () => saveCSV('passings',
       race.passings.map(p => ({...p, race_id: race.id, race_name: raceName(races.get(race.id) || race), started_at: race.started_at,
-        mode: race.mode,
+        mode: race.mode, scoring: race.scoring || 'laps',
         driver: drivers.get(p.tid), signal_name: p.name}))), ''));
     tools.append(node('h3', 'Проезды'), controls);
     function draw(skip = 0) {
@@ -551,10 +572,10 @@
     return '"' + prefix + s.replaceAll('"', '""') + '"';
   }
   const specs = {
-    races: ['race_id','race_name','started_at','mode','limit_ms','elapsed_ms','drivers','passings','laps','best_ms','winner','winner_laps'],
-    results: ['race_id','race_name','started_at','mode','position','tid','driver','laps','best_ms','avg_ms','best3_ms','last_ms','total_ms','finished'],
+    races: ['race_id','race_name','started_at','mode','scoring','limit_ms','elapsed_ms','drivers','passings','laps','best_ms','winner','winner_laps','winner_ms'],
+    results: ['race_id','race_name','started_at','mode','scoring','position','tid','driver','laps','best_ms','avg_ms','best3_ms','best3_from','best3_to','last_ms','total_ms','finished','timed_out'],
     drivers: ['tid','driver','races','passings','laps','best_ms','avg_ms','first_at','last_at'],
-    passings: ['race_id','race_name','started_at','mode','n','at','decoder_ms','tid','driver','signal_name','status','lap_no','lap_ms','minimum_ms'],
+    passings: ['race_id','race_name','started_at','mode','scoring','n','at','decoder_ms','tid','driver','signal_name','status','lap_no','lap_ms','minimum_ms'],
   };
   function saveCSV(section, data, keys = specs[section]) {
     const blob = new Blob(['\uFEFF', keys.join(','), '\r\n', ...data.map(row =>
@@ -571,6 +592,7 @@
     if (key.endsWith('_at')) return date(value);
     if (key === 'tid') return '#' + value;
     if (key === 'mode') return mode(value);
+    if (key === 'scoring') return scoring(value);
     return value;
   }
 
@@ -583,7 +605,8 @@
     if (filters.name) caption.push('Название «' + filters.name + '»');
     if (filters.from != null) caption.push('С ' + date(filters.from).split(' ')[0]);
     if (filters.until != null) caption.push('По ' + date(filters.until - 1).split(' ')[0]);
-    if (filters.mode) caption.push(mode(filters.mode) + ' старт');
+    if (filters.mode) caption.push('Старт · ' + mode(filters.mode));
+    if (filters.scoring) caption.push('Зачёт · ' + scoring(filters.scoring));
     if (filters.driver) caption.push('Участник «' + filters.driver + '»');
     $('reportHeading').textContent = $('reportKind').selectedOptions[0].textContent;
     $('reportBody').replaceChildren(node('p', caption.join(' · ')), node('p', result.description, 'muted'),

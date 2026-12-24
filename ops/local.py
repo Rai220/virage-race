@@ -9,6 +9,7 @@ FILES = {
     "index.html",
     "logo.png",
     "local-archive.js",
+    "race-rules.js",
     "admin/index.html",
     "admin/admin.css",
     "admin/admin.js",

@@ -8,10 +8,11 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'">
   <title>Данные заездов · Virage Race</title>
   <link rel="icon" href="../logo.png">
-  <link rel="stylesheet" href="admin.css?v=3">
+  <link rel="stylesheet" href="admin.css?v=4">
+  <script src="../race-rules.js?v=1" defer></script>
   <script src="../local-archive.js?v=3" defer></script>
-  <script src="reports.js?v=3" defer></script>
-  <script src="admin.js?v=3" defer></script>
+  <script src="reports.js?v=4" defer></script>
+  <script src="admin.js?v=4" defer></script>
 </head>
 <body>
   <main>
@@ -40,7 +41,11 @@
         <label>С даты<input type="date" id="from"></label>
         <label>По дату<input type="date" id="to"></label>
         <label>Режим старта<select id="mode">
-          <option value="">Любой</option><option value="mass">Массовый</option><option value="staggered">Раздельный</option>
+          <option value="">Любой</option><option value="mass">Массовый</option><option value="staggered">Раздельный</option><option value="named">По именам</option>
+        </select></label>
+        <label>Зачёт<select id="scoring">
+          <option value="">Любой</option><option value="laps">Круги и время</option>
+          <option value="best3">Три круга подряд</option><option value="bestLap">Лучший круг</option>
         </select></label>
         <label>Участник<input id="driver" maxlength="120" placeholder="Имя или № чипа"></label>
         <div class="row actions">
@@ -125,6 +130,7 @@
           <option value="groups">Сводка по названиям</option>
           <option value="podiums">Победы и призовые места</option>
           <option value="fastest">Лучшие круги</option>
+          <option value="best3">Три лучших круга подряд</option>
           <option value="protocol">Итоговые протоколы</option>
         </select>
         <div class="row tools">

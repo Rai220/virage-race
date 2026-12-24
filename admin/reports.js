@@ -9,13 +9,16 @@ function buildRaceReport(kind, records) {
       third: '3-е место', podiums: 'Подиумы', laps: 'Круги', best_ms: 'Лучший круг'},
     fastest: {driver: 'Участник', tid: 'Чип', best_ms: 'Лучший круг', race_name: 'Заезд',
       started_at: 'Старт', mode: 'Режим'},
-    protocol: {race_name: 'Заезд', started_at: 'Старт', position: 'Место', driver: 'Участник',
+    best3: {driver: 'Участник', tid: 'Чип', best3_ms: 'Сумма', series: 'Круги',
+      lap1_ms: 'Первый', lap2_ms: 'Второй', lap3_ms: 'Третий', race_name: 'Заезд', started_at: 'Старт'},
+    protocol: {race_name: 'Заезд', started_at: 'Старт', scoring: 'Зачёт', position: 'Место', driver: 'Участник',
       tid: 'Чип', laps: 'Круги', best_ms: 'Лучший', avg_ms: 'Средний', best3_ms: '3 подряд', total_ms: 'Общее'},
   };
   const explanations = {
     groups: 'Заезды с одинаковым названием объединены. Время гонок указано без пауз.',
     podiums: 'Места взяты из итоговых протоколов. Участники различаются по имени и номеру чипа.',
     fastest: 'Один лучший зачётный круг для каждой пары имени и чипа. При равенстве показан более поздний заезд.',
+    best3: 'Лучшая серия из трёх последовательных кругов каждого пилота в одном заезде. При равенстве показан более поздний заезд.',
     protocol: 'Места и показатели участников по каждому заезду. Фильтр не меняет распределение мест.',
   };
 
@@ -39,8 +42,9 @@ function buildRaceReport(kind, records) {
   } else {
     for (const r of records) {
       const key = r.tid + ':' + r.driver;
-      if (kind === 'fastest') {
-        if (r.best_ms != null && r.best_ms < (groups.get(key)?.best_ms ?? Infinity)) groups.set(key, r);
+      if (kind === 'fastest' || kind === 'best3') {
+        const field = kind === 'best3' ? 'best3_ms' : 'best_ms';
+        if (r[field] != null && r[field] < (groups.get(key)?.[field] ?? Infinity)) groups.set(key, r);
         continue;
       }
       if (!groups.has(key)) groups.set(key, {
@@ -52,11 +56,16 @@ function buildRaceReport(kind, records) {
       if (r.position === 1) driver.wins++;
       if (r.position === 2) driver.second++;
       if (r.position === 3) driver.third++;
-      if (r.position <= 3) driver.podiums++;
+      if (r.position != null && r.position <= 3) driver.podiums++;
       if (r.best_ms != null) driver.best_ms = Math.min(driver.best_ms ?? Infinity, r.best_ms);
     }
     rows = Array.from(groups.values());
     if (kind === 'fastest') rows.sort((a,b) => a.best_ms - b.best_ms);
+    else if (kind === 'best3') {
+      rows.sort((a,b) => a.best3_ms - b.best3_ms);
+      rows = rows.map(r => ({...r, series: r.best3_from + '–' + r.best3_to,
+        lap1_ms: r.best3_laps[0], lap2_ms: r.best3_laps[1], lap3_ms: r.best3_laps[2]}));
+    }
     else rows.sort((a,b) => b.wins - a.wins || b.second - a.second || b.third - a.third || b.laps - a.laps);
   }
   return {rows, columns: columns[kind], description: explanations[kind]};

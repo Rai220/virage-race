@@ -677,3 +677,155 @@ def test_reports_all_pages_and_filters(running):
     assert len(report_csv("protocol")) == 20
     assert report_csv("fastest")[0]["driver"] == "Лев"
     assert len(report_csv("groups")) == 1
+
+
+@pytest.mark.parametrize("scoring,leader", [("laps", 1), ("bestLap", 2), ("best3", 3)])
+def test_independent_start_and_scoring(running, scoring, leader):
+    page = running
+    page.locator("#raceName").fill("Квалификация")
+    page.locator("#raceMode").select_option("staggered")
+    page.locator("#raceScoring").select_option(scoring)
+    page.evaluate("transponderNames={1:'Анна',2:'Лев',3:'Ира',4:'Игорь'};launchRace()")
+    # A single quick lap must not beat a faster consecutive series.
+    samples = {1: [10, 10, 10, 10, 10], 2: [3, 19, 4, 18], 3: [15, 6, 5, 6], 4: [5, 5]}
+    events = []
+    for tid, laps in samples.items():
+        tick = tid * 1000
+        events.append((tick, tid))
+        for duration in laps:
+            tick += duration * 1000
+            events.append((tick, tid))
+    for tick, tid in sorted(events):
+        packet(page, tid, tick)
+    assert page.evaluate("getRaceSortedEntries()[0].tid") == str(leader)
+    expect(page.locator("#raceResultsBody tr").first).to_contain_text(f"#{leader}")
+    page.locator("#raceStopBtn").click()
+    (run,) = saved(page)
+    assert run["mode"] == "staggered" and run["scoring"] == scoring
+    assert run["results"][0]["tid"] == leader
+    assert {r["tid"]: r["total_ms"] for r in run["results"]} == {
+        k: sum(v) * 1000 for k, v in samples.items()
+    }
+    if scoring == "best3":
+        assert run["results"][-1]["position"] is None
+        expect(page.locator("#raceResultsBody tr").last.locator("td").first).to_have_text("—")
+    page.goto(URL + "admin/")
+    page.locator("#scoring").select_option(scoring)
+    page.locator("#apply").click()
+    expect(page.locator("#rows")).to_contain_text({1: "Анна", 2: "Лев", 3: "Ира"}[leader])
+    page.locator("#reports").click()
+    page.locator("#reportKind").select_option("best3")
+    expect(page.locator("#reportBody tbody tr")).to_have_count(3)
+    top = page.locator("#reportBody tbody tr").first
+    expect(top).to_contain_text("Ира")
+    expect(top).to_contain_text("2–4")
+    expect(top).to_contain_text("00:17.000")
+    with page.expect_download() as csv:
+        page.locator("#reportCSV").click()
+    assert '"17000","2–4","6000","5000","6000"' in csv.value.path().read_text()
+    if scoring == "best3":
+        page.locator("#reportKind").select_option("podiums")
+        row = page.locator("#reportBody tbody tr").filter(has_text="Игорь")
+        expect(row.locator("td").nth(6)).to_have_text("0")
+
+
+def test_named_calls_live_gates_and_import(running, chromium):
+    page = running
+    page.locator("#raceName").fill("По именам")
+    page.locator("#raceMode").select_option("named")
+    page.locator("#raceStartBtn").click()
+    expect(page.locator("#cdCancel")).to_have_count(0)
+    page.evaluate("transponderNames={1:'Аня',2:'Петя',3:'Лев'}; saveTransponderNames();")
+    page.get_by_role("button", name="Петя выше").click()
+    page.locator("#namedList input").last.uncheck()
+    page.locator("#callInterval").fill("10")
+    page.reload()
+    expect(page.locator("#namedList label").first).to_contain_text("Петя")
+    expect(page.locator("#namedList input").last).not_to_be_checked()
+    with page.context.expect_page() as popup:
+        page.locator("#raceData").click()
+    viewer = popup.value
+    page.evaluate("launchRace()")
+    expect(viewer.locator("#live .call")).to_contain_text("Старт · Петя")
+    packet(page, 1, 1000)
+    packet(page, 3, 1200)
+    packet(page, 2, 1500)
+    packet(page, 2, 8500)
+    page.evaluate("raceStartTime -= 10000; raceArchiveData.started_at=raceStartTime; updateCall()")
+    expect(viewer.locator("#live .call")).to_contain_text("Старт · Аня")
+    packet(page, 1, 11500)
+    packet(page, 1, 15500)
+    expect(viewer.locator("#live tbody tr").first).to_contain_text("Аня")
+    page.locator("#raceStopBtn").click()
+    (run,) = saved(page)
+    assert [d["tid"] for d in run["lineup"]] == [2, 1] and run["interval_ms"] == 10000
+    assert [p["status"] for p in run["passings"]] == [
+        "early",
+        "unlisted",
+        "start",
+        "lap",
+        "start",
+        "lap",
+    ]
+    assert [(r["tid"], r["total_ms"]) for r in run["results"]] == [(1, 4000), (2, 7000)]
+    expect(viewer.locator("#rows")).to_contain_text("По именам")
+    with viewer.expect_download() as backup:
+        viewer.locator("#backup").click()
+    target = chromium.new_page()
+    try:
+        target.goto(URL + "admin/")
+        expect(target.locator("#restore")).to_be_enabled()
+        target.locator("#file").set_input_files(
+            dict(name="saved.json", mimeType="application/json", buffer=backup.value.path().read_bytes())
+        )
+        expect(target.locator("#rows tbody tr")).to_have_count(1)
+        target.locator("#rows .race-link button").click()
+        expect(target.locator("#run")).to_contain_text("Петя #2 → Аня #1")
+        expect(target.locator("#run")).to_contain_text("До вызова")
+        expect(target.locator("#run")).to_contain_text("Вне списка")
+        assert target.evaluate("raceArchive.all()") == [run]
+    finally:
+        target.close()
+
+
+def test_personal_deadline_and_grace(running):
+    page = running
+    page.locator("#raceMode").select_option("staggered")
+    page.locator("#raceName").fill("Отбор")
+    page.locator("#raceDuration").fill("1")
+    page.locator("#raceGrace").select_option("30")
+    page.evaluate("transponderNames={1:'Анна',2:'Ира'}; launchRace()")
+    for tid, tick in [(1, 1000), (2, 2000), (1, 56500), (2, 58000), (1, 91000), (2, 92001)]:
+        packet(page, tid, tick)
+    page.locator("#raceStopBtn").click()
+    (run,) = saved(page)
+    first, second = run["results"]
+    assert first["finished"] and first["total_ms"] == 90000 and first["laps"] == 2
+    assert second["timed_out"] and second["laps"] == 1
+    assert run["passings"][-1]["status"] == "timeout"
+
+
+def test_shared_places_and_no_cross_race_triples(running):
+    page = running
+    page.locator("#raceName").fill("Парный")
+    page.locator("#raceScoring").select_option("best3")
+    page.evaluate("transponderNames={1:'Ира',2:'Лев',3:'Анна',4:'Ян'};launchRace()")
+    for tick in (4000, 8000, 12000, 16000):
+        for tid in (1, 2, 3, 4):
+            if tid == 4 and tick == 16000:
+                continue
+            packet(page, tid, tick if tid != 3 else tick + tick // 4)
+    page.locator("#raceStopBtn").click()
+    (run,) = saved(page)
+    assert [r["position"] for r in run["results"]] == [1, 1, 3, None]
+    page.locator("#raceResetBtn").click()
+    page.evaluate("launchRace()")
+    for tick in (23000, 27000, 31000):
+        packet(page, 4, tick)
+    page.locator("#raceStopBtn").click()
+    saved(page)
+    page.goto(URL + "admin/")
+    page.locator("#reports").click()
+    page.locator("#reportKind").select_option("best3")
+    expect(page.locator("#reportBody tbody tr")).to_have_count(3)
+    expect(page.locator("#reportBody")).not_to_contain_text("Ян")

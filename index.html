@@ -300,7 +300,25 @@
     #raceTitle { font-size: 20px; line-height: 1.3; overflow-wrap: anywhere; }
     .data-link { margin-left: auto; color: var(--text); text-decoration: none; padding: 9px 15px; }
     .data-link svg { color: #a99eff; }
-    .race-settings .controls { align-items: flex-start; }
+    .race-settings .controls { align-items: flex-start; margin-bottom: 8px; }
+    .race-settings .field { flex: 1 1 auto; }
+    .race-settings .field select, .race-settings .field input { min-width: 0; padding-inline: 10px; }
+    .race-settings #raceDuration { width: 100%; }
+    #raceDurationField { flex-basis: 125px; }
+    .race-note { color: var(--text-dim); font-size: 13px; margin-bottom: 16px; }
+    #namedSetup, #callout { border-radius: 10px; background: var(--surface2); padding: 14px; margin-bottom: 16px; }
+    #namedSetup[hidden], #callout[hidden], #activeRules[hidden] { display: none; }
+    #namedSetup label { font-size: 14px; overflow-wrap: anywhere; }
+    #callInterval { min-width: 80px; padding: 6px 10px; height: auto; }
+    #namedList { margin-top: 10px; display: grid; gap: 6px; }
+    .starter { display: flex; align-items: center; gap: 8px; background: var(--surface); padding: 6px 10px; border-radius: 8px; }
+    .starter label { flex: 1; min-width: 0; cursor: pointer; display: flex; align-items: center; }
+    .starter button { width: auto; padding: 5px 12px; }
+    .race-settings .starter input { width: 16px; height: 16px; flex-shrink: 0; margin-right: 8px; accent-color: var(--accent); }
+    #callout { border-left: 3px solid var(--green); font-weight: 600; font-size: 20px; color: var(--green); overflow-wrap: anywhere; }
+    #callNext { font-size: 14px; color: var(--text); }
+    #raceResults[data-scoring="best3"] tr > :nth-child(7),
+    #raceResults[data-scoring="bestLap"] tr > :nth-child(5) { color: var(--green); background: var(--green-dim); }
     .race-settings select, .race-settings input { font-family: var(--font); height: 40px; }
     .race-name { flex: 1 1 210px; text-align: left; min-width: 0; }
     .race-name[hidden] { display: none; }
@@ -433,6 +451,7 @@
       header { flex-direction: column; align-items: flex-start; }
       .controls { flex-direction: column; }
       .controls .field { width: 100%; }
+      #raceDurationField { flex-basis: auto; }
       select, input[type="number"], button { width: 100%; }
       .stats-grid { grid-template-columns: repeat(2, 1fr); }
       .toast-container { left: 12px; right: 12px; max-width: none; }
@@ -527,21 +546,45 @@
         </a>
       </div>
       <div class="race-settings" id="raceSettings">
-        <div class="controls" style="margin-bottom:16px;">
+        <div class="controls">
           <div class="field">
-            <label>Режим старта</label>
+            <label for="raceMode">Режим старта</label>
             <select id="raceMode" onchange="onRaceModeChange()">
               <option value="mass">Массовый старт</option>
               <option value="staggered">Раздельный старт</option>
+              <option value="named">Старт по именам</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="raceScoring">Зачёт</label>
+            <select id="raceScoring" onchange="onRaceModeChange()">
+              <option value="laps">Круги и время</option>
+              <option value="best3">Три круга подряд</option>
+              <option value="bestLap">Лучший круг</option>
             </select>
           </div>
           <div class="field" id="raceDurationField">
-            <label>Время гонки (мин)</label>
-            <input type="number" id="raceDuration" value="5" min="0" max="60" step="1">
-            <small id="raceDurationHint" style="color:#888;font-size:11px;">0 = без ограничения</small>
+            <label for="raceDuration">Время, мин</label>
+            <input type="number" id="raceDuration" required value="5" min="0" max="60" step="1">
+          </div>
+          <div class="field">
+            <label for="raceGrace">На последний круг</label>
+            <select id="raceGrace">
+              <option value="0">Без ограничения</option>
+              <option value="15">15 секунд</option>
+              <option value="30">30 секунд</option>
+              <option value="60">60 секунд</option>
+            </select>
           </div>
         </div>
+        <div class="race-note" id="rulesHint"></div>
+        <div id="namedSetup" hidden>
+          <label>Интервал вызова, с <input id="callInterval" type="number" required min="1" max="60" value="2" step="1"></label>
+          <div id="namedList"></div>
+        </div>
       </div>
+      <div class="race-note" id="activeRules" hidden></div>
+      <div id="callout" role="status" hidden><div id="callNow"></div><div id="callNext"></div></div>
       <div class="race-header">
         <div>
           <div class="race-timer" id="raceTimer">00:00.000</div>
@@ -648,6 +691,7 @@
     </div>
   </div>
 
+<script src="race-rules.js?v=1"></script>
 <script src="local-archive.js?v=3"></script>
 <script>
 if (location.protocol === 'file:') {
@@ -696,7 +740,7 @@ let racePausedTotal = 0;
 let racePauseStart = null;
 let raceStartDecoderTime = null; // decoder timerValue at race start
 let lastDecoderTimerValue = null; // latest decoder timer value from any packet
-// Per-transponder: { firstDecoderTime, lastDecoderTime, firstPassTime, lastPassTime, laps: [lapTimeMs, ...] }
+// Per-transponder: { firstDecoderTime, lastDecoderTime, lastPassTime, laps: [lapTimeMs, ...] }
 let raceLapData = {};
 let raceArchiveData = null;
 let massTimeExpired = false;
@@ -713,7 +757,7 @@ const passingsTable = $('passingsTable');
 const emptyState = $('emptyState');
 
 // ── Settings persistence ──
-const SETTINGS_KEYS = ['baudRate', 'dataBits', 'parity', 'minLapTime', 'raceMode', 'raceDuration', 'raceName'];
+const SETTINGS_KEYS = ['baudRate', 'dataBits', 'parity', 'minLapTime', 'raceMode', 'raceDuration', 'raceName', 'raceScoring', 'raceGrace', 'callInterval'];
 function loadSettings() {
   const saved = readLocal('vrSettings');
   SETTINGS_KEYS.forEach(key => {
@@ -725,10 +769,16 @@ function saveSettings() {
   SETTINGS_KEYS.forEach(key => { settings[key] = $(key).value; });
   writeLocal('vrSettings', settings);
 }
+let lineup = readLocal('vrLineup');
+let currentCall = -1;
 loadSettings();
 onRaceModeChange();
 SETTINGS_KEYS.forEach(key => {
-  $(key).addEventListener('change', saveSettings);
+  const input = $(key);
+  input.addEventListener('change', saveSettings);
+  if (input.type === 'number') input.addEventListener('input', () => {
+    if (input.validity.valid) saveSettings();
+  });
 });
 $('raceName').addEventListener('input', () => {
   $('raceName').removeAttribute('aria-invalid');
@@ -739,18 +789,26 @@ $('raceName').addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.isComposing && !e.repeat) startRace();
 });
 $('raceDuration').addEventListener('input', () => {
-  if (!isStaggeredMode()) {
-    $('thStatus').style.display = hasTimedRace() ? '' : 'none';
-  }
+  $('thStatus').style.display = hasTimedRace() ? '' : 'none';
+  $('raceGrace').disabled = !hasTimedRace();
 });
 
 function onRaceModeChange() {
-  const staggered = $('raceMode').value === 'staggered';
-  $('raceDurationHint').style.display = staggered ? 'none' : '';
+  const staggered = isStaggeredMode();
+  const named = $('raceMode').value === 'named';
+  $('namedSetup').hidden = !named;
+  if (named) renderLineup();
+  const hint = named ? 'Судья объявляет имена по подсказке. Личное время идёт с первого проезда после вызова.'
+    : staggered ? 'Личное время каждого участника идёт с первого проезда через рамку.'
+    : 'Общий отсчёт с сигнала старта. Для гонки без лимита укажите 0 минут.';
+  const score = $('raceScoring').value;
+  $('rulesHint').textContent = hint + ' ' + (score === 'best3' ? 'Побеждает минимальная сумма трёх кругов подряд.'
+    : score === 'bestLap' ? 'Побеждает самый быстрый круг.' : 'Больше кругов, при равенстве — меньшее время.');
   if (staggered && parseFloat($('raceDuration').value) === 0) {
     $('raceDuration').value = '5';
   }
   $('raceDuration').min = staggered ? '1' : '0';
+  $('raceGrace').disabled = !hasTimedRace();
   $('thStatus').style.display = hasTimedRace() ? '' : 'none';
   saveSettings();
 }
@@ -766,7 +824,88 @@ function getRaceDurationMs() {
 }
 
 function isStaggeredMode() {
-  return $('raceMode').value === 'staggered';
+  return $('raceMode').value !== 'mass';
+}
+
+function renderLineup() {
+  const known = Object.keys(transponderNames);
+  const order = (lineup.order || []).filter(id => known.includes(id));
+  order.push(...known.filter(id => !order.includes(id)));
+  const excluded = new Set(lineup.excluded || []);
+  const list = $('namedList');
+  list.replaceChildren();
+  function save() {
+    lineup = {order, excluded: [...excluded].filter(id => known.includes(id))};
+    writeLocal('vrLineup', lineup);
+  }
+  if (!known.length) list.textContent = 'Проведите машины через рамку до старта, чтобы зарегистрировать пилотов.';
+  order.forEach((id, i) => {
+    const row = document.createElement('div');
+    row.className = 'starter';
+    const label = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = !excluded.has(id);
+    box.onchange = () => {
+      if (box.checked) excluded.delete(id);
+      else excluded.add(id);
+      save();
+    };
+    label.append(box, transponderNames[id] + ' · #' + id);
+    row.append(label);
+    for (const step of [-1, 1]) {
+      const b = document.createElement('button');
+      b.className = 'btn-secondary';
+      b.textContent = step < 0 ? '↑' : '↓';
+      b.setAttribute('aria-label', transponderNames[id] + (step < 0 ? ' выше' : ' ниже'));
+      b.disabled = !order[i + step];
+      b.onclick = () => {
+        [order[i], order[i + step]] = [order[i + step], id];
+        save();
+        renderLineup();
+      };
+      row.append(b);
+    }
+    list.append(row);
+  });
+  save();
+}
+
+function selectedStarters() {
+  if ($('raceMode').value !== 'named') return [];
+  return lineup.order.filter(id => !lineup.excluded.includes(id)).map(id => ({
+    tid: Number(id), name: transponderNames[id],
+  }));
+}
+
+function checkSetup() {
+  if (!window.raceRules) {
+    showToast('Не загрузились правила зачёта. Обновите страницу до старта.', 'error');
+    return false;
+  }
+  if (!$('raceDuration').reportValidity()) {
+    $('raceDuration').focus();
+    return false;
+  }
+  if ($('raceMode').value !== 'named') return true;
+  if (!$('callInterval').reportValidity()) return false;
+  if (selectedStarters().length) return true;
+  showToast('Для старта по именам выберите хотя бы одного пилота.', 'warning');
+  return false;
+}
+
+function updateCall() {
+  const run = raceArchiveData;
+  if (run?.mode !== 'named') return;
+  const index = Math.min(run.lineup.length, Math.floor(getRaceElapsed() / run.interval_ms));
+  if (index === currentCall) return;
+  currentCall = index;
+  const driver = run.lineup[index];
+  const next = run.lineup[index + 1];
+  $('callout').hidden = !driver;
+  $('callNow').textContent = driver ? 'Старт · ' + driver.name + '  #' + driver.tid : '';
+  $('callNext').textContent = next ? 'Следующий · ' + next.name + '  #' + next.tid : '';
+  publishRace();
 }
 
 // ── API Check ──
@@ -1218,6 +1357,7 @@ function playBeep(freq = 880, durationMs = 80) {
 // ═══════════════════════════════════════
 function saveTransponderNames() {
   writeLocal('vrTransponderNames', transponderNames);
+  if (!raceActive && $('raceMode').value === 'named') renderLineup();
 }
 
 function saveTransponderHistory() {
@@ -1441,6 +1581,8 @@ function addPassing(transponder, rawLine, decoderTimerMs) {
 
   // Score at signal time, even while the operator is naming a new transponder.
   commitPassing(transponder, rawLine, ts, decoderTimerMs, now);
+  if (raceActive && raceArchiveData.mode === 'named' &&
+      !raceArchiveData.lineup.some(d => d.tid === Number(transponder))) return;
   if (!(transponder in transponderNames) && !pendingPassings.includes(transponder)) {
     pendingPassings.push(transponder);
     processRegistrationQueue();
@@ -1567,18 +1709,21 @@ function getRaceElapsed() {
 function publishRace() {
   if (!raceActive || !window.raceArchive?.channel) return;
   const entries = getRaceSortedEntries();
-  const finished = entries.length > 0 && entries.every(e => e.driverFinished);
+  const finished = entries.length > 0 && entries.every(e => e.driverFinished || e.timedOut)
+    && (raceArchiveData.mode !== 'named' || raceArchiveData.lineup.length === entries.length);
+  const endLabel = entries.some(e => e.timedOut) ? 'Время вышло' : 'Все участники финишировали';
   raceArchive.notify('live', {
     id: raceArchiveData.id, name: raceArchiveData.name, mode: raceArchiveData.mode,
     started_at: raceStartTime, paused: racePaused, elapsed: getRaceElapsed(), sampled: Date.now(),
-    status: racePaused ? 'Пауза' : finished ? 'Все участники финишировали'
+    status: racePaused ? 'Пауза' : finished ? endLabel
       : massTimeExpired ? 'Последний круг' : 'Гонка идёт',
-    passings: raceArchiveData.passings.length,
+    passings: raceArchiveData.passings.length, scoring: raceArchiveData.scoring,
+    call: $('callout').hidden ? '' : $('callNow').textContent, next: $('callNext').textContent,
     standings: entries.map(e => ({
       position: e.pos, name: e.name, tid: e.tid, laps: e.lapsCount,
       last_ms: e.laps[e.laps.length - 1] ?? null, best_ms: e.bestLap,
       avg_ms: e.avgLap, best3_ms: e.best3, total_ms: e.totalTime,
-      finished: e.driverFinished, status: getDriverStatus(raceLapData[e.tid]),
+      finished: e.driverFinished, timed_out: e.timedOut, status: getDriverStatus(raceLapData[e.tid]),
     })),
   });
 }
@@ -1608,7 +1753,7 @@ function readRaceName() {
 }
 
 function startRace() {
-  if (raceActive || raceFinished || $('raceStartBtn').disabled || !readRaceName()) return;
+  if (raceActive || raceFinished || $('raceStartBtn').disabled || !readRaceName() || !checkSetup()) return;
   $('raceStartBtn').disabled = true;
   $('raceName').readOnly = true;
 
@@ -1666,11 +1811,14 @@ async function runCountdown(overlay) {
   numEl.classList.add('go');
   playBeep(880, 400);
 
-  // Remove overlay after a short delay
-  await sleep(600);
-  if (!overlay.isConnected) return;
-  overlay.remove();
+  // Start timing on green. The visual hold must not swallow the first crossing.
+  overlay.querySelector('#cdCancel').disabled = true;
   launchRace();
+  if ($('raceMode').value === 'named') overlay.remove();
+  else {
+    await sleep(600);
+    overlay.remove();
+  }
 }
 
 function launchRace() {
@@ -1678,7 +1826,7 @@ function launchRace() {
   const name = readRaceName();
   $('raceName').readOnly = false;
   $('raceStartBtn').disabled = false;
-  if (!name) return;
+  if (!name || !checkSetup()) return;
   $('raceNameField').hidden = true;
   $('raceTitle').textContent = name;
   $('raceTitle').hidden = false;
@@ -1694,6 +1842,8 @@ function launchRace() {
     name, id: window.raceArchive?.raceId(),
     started_at: raceStartTime, start_decoder_ms: raceStartDecoderTime,
     mode: $('raceMode').value, limit_ms: Math.round(getRaceDurationMs()),
+    scoring: $('raceScoring').value, grace_ms: hasTimedRace() ? Number($('raceGrace').value) * 1000 : 0,
+    lineup: selectedStarters(), interval_ms: $('raceMode').value === 'named' ? Number($('callInterval').value) * 1000 : 0,
     minimum_ms: Math.round(getMinLapMs()), pauses: [], passings: [],
   };
 
@@ -1702,6 +1852,13 @@ function launchRace() {
   const staggered = isStaggeredMode();
   const timed = hasTimedRace();
   massTimeExpired = false;
+  currentCall = -1;
+  $('raceResults').dataset.scoring = raceArchiveData.scoring;
+  $('activeRules').hidden = false;
+  $('activeRules').textContent = [$('raceMode').selectedOptions[0].textContent,
+    raceRules.scores[raceArchiveData.scoring], timed ? $('raceDuration').value + ' мин' : 'Без лимита',
+    raceArchiveData.grace_ms ? 'На финиш ' + raceArchiveData.grace_ms / 1000 + ' с' : ''].filter(Boolean).join(' · ');
+  updateCall();
   $('racePauseBtn').style.display = staggered ? 'none' : '';
   $('raceResumeBtn').style.display = 'none';
   $('raceStopBtn').style.display = '';
@@ -1718,13 +1875,15 @@ function launchRace() {
   timerEl.classList.remove('stopped');
   timerEl.classList.remove('paused');
   const label = $('raceStatusLabel');
-  label.textContent = staggered ? 'Раздельный старт — ожидание участников' : 'Гонка идёт';
+  label.textContent = raceArchiveData.mode === 'named' ? 'Старт по именам'
+    : staggered ? 'Раздельный старт' : 'Гонка идёт';
   label.className = 'race-status-label active';
 
   raceTimerInterval = setInterval(() => {
     if (!raceStartTime || racePaused) return;
     const elapsed = getRaceElapsed();
     timerEl.textContent = formatRaceTime(elapsed);
+    updateCall();
     if (timed) {
       checkTimedFinish();
       if (!launchRace._lastRender || Date.now() - launchRace._lastRender > 500) {
@@ -1738,7 +1897,7 @@ function launchRace() {
   if (staggered) startMsg = 'Раздельный старт! Проведите машинки мимо рамки для начала отсчёта.';
   else if (timed) startMsg = `Гонка началась! Время: ${$('raceDuration').value} мин`;
   else startMsg = 'Гонка началась!';
-  showToast(startMsg, 'success', 7000);
+  if (raceArchiveData.mode !== 'named') showToast(startMsg, 'success', 7000);
   appendRaw('RACE', staggered ? 'Start (staggered)' : timed ? `Start (timed ${$('raceDuration').value}min)` : 'Start');
 }
 
@@ -1817,13 +1976,14 @@ function stopRace() {
 
   // The archive owns this completed run. Reset/clear cannot affect an in-progress save.
   clearLiveRace();
+  $('callout').hidden = true;
   const snapshot = raceArchiveData;
   raceArchiveData = null;
   snapshot.ended_at = end;
   snapshot.elapsed_ms = elapsed;
   snapshot.results = getRaceSortedEntries().map(entry => ({
     tid: Number(entry.tid), name: entry.name.slice(0, 120), total_ms: entry.totalTime,
-    laps: entry.lapsCount, finished: entry.driverFinished,
+    laps: entry.lapsCount, finished: entry.driverFinished, position: entry.pos, timed_out: entry.timedOut,
   }));
   for (const p of snapshot.passings) {
     p.name = (p.name || transponderNames[p.tid] || ('Машина #' + p.tid)).slice(0, 120);
@@ -1836,6 +1996,7 @@ function stopRace() {
 
 function resetRace() {
   clearLiveRace();
+  $('activeRules').hidden = $('callout').hidden = true;
   $('raceNameField').hidden = false;
   $('raceTitle').hidden = true;
   $('raceTitle').textContent = '';
@@ -1879,17 +2040,21 @@ function recordRacePassing(transponder, decoderTimerMs) {
   const timed = hasTimedRace();
   const durationMs = getRaceDurationMs();
 
+  if (raceArchiveData.mode === 'named') {
+    const index = raceArchiveData.lineup.findIndex(d => d.tid === Number(transponder));
+    if (index < 0) return 'unlisted';
+    if (getRaceElapsed() < index * raceArchiveData.interval_ms) return 'early';
+  }
   if (!raceLapData[transponder]) {
     // In mass start with time expired, reject new drivers
-    if (!staggered && massTimeExpired) {
+    if (!staggered && timed && (massTimeExpired || getRaceElapsed() >= durationMs)) {
       appendRaw('SKIP', `uid=${transponder} race time expired, new driver rejected`);
       return 'late';
     }
     raceLapData[transponder] = {
       firstDecoderTime: decoderTimerMs,
       lastDecoderTime: decoderTimerMs,
-      firstPassTime: decoderTimerMs - raceStartDecoderTime,
-      lastPassTime: decoderTimerMs - raceStartDecoderTime,
+      lastPassTime: staggered ? 0 : decoderTimerMs - raceStartDecoderTime,
       laps: [],
       driverFinished: false,
       timeExpired: false
@@ -1902,11 +2067,18 @@ function recordRacePassing(transponder, decoderTimerMs) {
     const data = raceLapData[transponder];
 
     // Reject passings if driver is already finished
+    if (data.timedOut) return 'timeout';
     if (data.driverFinished) {
       appendRaw('SKIP', `uid=${transponder} already finished`);
       return 'finished';
     }
 
+    const elapsed = staggered ? decoderTimerMs - data.firstDecoderTime : getRaceElapsed();
+    if (timed && raceArchiveData.grace_ms && elapsed > durationMs + raceArchiveData.grace_ms) {
+      data.timedOut = true;
+      renderRaceResults();
+      return 'timeout';
+    }
     const lapTime = decoderTimerMs - data.lastDecoderTime;
     if (lapTime < getMinLapMs()) {
       appendRaw('SKIP', `uid=${transponder} lap too short (${lapTime}ms < ${getMinLapMs()}ms)`);
@@ -1915,18 +2087,11 @@ function recordRacePassing(transponder, decoderTimerMs) {
 
     data.laps.push(lapTime);
     data.lastDecoderTime = decoderTimerMs;
-    data.lastPassTime = decoderTimerMs - raceStartDecoderTime;
+    data.lastPassTime = staggered ? elapsed : decoderTimerMs - raceStartDecoderTime;
 
     // Check if driver's time has expired
     if (timed) {
-      let timeUp = false;
-      if (staggered) {
-        const driverElapsed = decoderTimerMs - data.firstDecoderTime;
-        timeUp = driverElapsed >= durationMs;
-      } else {
-        timeUp = data.timeExpired || massTimeExpired;
-      }
-      if (timeUp) {
+      if (elapsed >= durationMs || data.timeExpired || massTimeExpired) {
         data.timeExpired = true;
         data.driverFinished = true;
         const name = transponderNames[transponder] || ('Машина #' + transponder);
@@ -1968,14 +2133,25 @@ function checkTimedFinish() {
 
   const entries = Object.entries(raceLapData);
   if (entries.length === 0) return;
-  const allFinished = entries.every(([, data]) => data.driverFinished);
+  if (raceArchiveData.grace_ms) {
+    for (const [, data] of entries) {
+      const elapsed = staggered ? lastDecoderTimerValue - data.firstDecoderTime : getRaceElapsed();
+      if (!data.driverFinished && !data.timedOut && elapsed > durationMs + raceArchiveData.grace_ms) {
+        data.timedOut = true;
+        publishRace();
+      }
+    }
+  }
+  const allFinished = entries.every(([, data]) => data.driverFinished || data.timedOut)
+    && (raceArchiveData.mode !== 'named' || raceArchiveData.lineup.length === entries.length);
   if (allFinished) {
-    $('raceStatusLabel').textContent = 'Все участники финишировали';
+    $('raceStatusLabel').textContent = entries.some(([, d]) => d.timedOut) ? 'Время вышло' : 'Все участники финишировали';
   }
 }
 
 function getDriverStatus(data) {
   if (!hasTimedRace()) return null;
+  if (data.timedOut) return 'timeout';
   if (data.driverFinished) return 'finished';
   if (data.timeExpired || massTimeExpired) return 'last-lap';
   const staggered = isStaggeredMode();
@@ -2001,40 +2177,19 @@ function getDriverRemainingMs(data) {
   }
 }
 
-function best3consecutive(laps) {
-  if (laps.length < 3) return null;
-  let best = Infinity;
-  for (let i = 0; i <= laps.length - 3; i++) {
-    const sum = laps[i] + laps[i + 1] + laps[i + 2];
-    if (sum < best) best = sum;
-  }
-  return best;
-}
-
 function renderRaceResults() {
   const body = $('raceResultsBody');
-  const entries = Object.entries(raceLapData);
-
-  entries.sort((a, b) => {
-    if (b[1].laps.length !== a[1].laps.length) return b[1].laps.length - a[1].laps.length;
-    return a[1].lastPassTime - b[1].lastPassTime;
-  });
-
+  const entries = getRaceSortedEntries();
   body.innerHTML = '';
-  entries.forEach(([tid, data], idx) => {
-    const name = transponderNames[tid] || ('Машина #' + tid);
-    const lapsCount = data.laps.length;
-    const lastLap = lapsCount > 0 ? data.laps[lapsCount - 1] : null;
-    const bestLap = lapsCount > 0 ? Math.min(...data.laps) : null;
-    const avgLap = lapsCount > 0 ? data.laps.reduce((s, v) => s + v, 0) / lapsCount : null;
-    const b3c = best3consecutive(data.laps);
-    const totalTime = data.lastPassTime;
-
+  entries.forEach(({tid, pos, name, lapsCount, lastLap, bestLap, avgLap, best3: b3c, totalTime}) => {
+    const data = raceLapData[tid];
     const timed = hasTimedRace();
     const status = getDriverStatus(data);
     let statusHtml = '';
     if (timed) {
-      if (status === 'finished') {
+      if (status === 'timeout') {
+        statusHtml = '<td>Время вышло</td>';
+      } else if (status === 'finished') {
         statusHtml = '<td><span class="driver-status finished">Финиш</span></td>';
       } else if (status === 'last-lap') {
         statusHtml = '<td><span class="driver-status last-lap">Посл. круг</span></td>';
@@ -2046,7 +2201,7 @@ function renderRaceResults() {
 
     const row = document.createElement('tr');
     row.innerHTML =
-      `<td>${idx + 1}</td>` +
+      `<td>${pos ?? '—'}</td>` +
       `<td class="participant-col">${esc(name)} <span class="tid-small">#${esc(tid)}</span></td>` +
       `<td class="laps-count">${lapsCount}</td>` +
       `<td>${lastLap !== null ? formatRaceTime(lastLap) : '—'}</td>` +
@@ -2064,19 +2219,17 @@ function renderRaceResults() {
 }
 
 function getRaceSortedEntries() {
-  const entries = Object.entries(raceLapData);
-  entries.sort((a, b) => {
-    if (b[1].laps.length !== a[1].laps.length) return b[1].laps.length - a[1].laps.length;
-    return a[1].lastPassTime - b[1].lastPassTime;
-  });
-  return entries.map(([tid, data], idx) => {
-    const name = transponderNames[tid] || ('Машина #' + tid);
-    const lapsCount = data.laps.length;
-    const bestLap = lapsCount > 0 ? Math.min(...data.laps) : null;
-    const avgLap = lapsCount > 0 ? data.laps.reduce((s, v) => s + v, 0) / lapsCount : null;
-    const b3c = best3consecutive(data.laps);
-    const driverFinished = data.driverFinished || false;
-    return { pos: idx + 1, tid, name, lapsCount, laps: data.laps, bestLap, avgLap, best3: b3c, totalTime: data.lastPassTime, driverFinished };
+  const rows = Object.entries(raceLapData).map(([tid, data]) => ({
+    tid, laps: data.laps.length, total_ms: data.lastPassTime, ...raceRules.metrics(data.laps),
+  }));
+  return raceRules.rank(rows, $('raceScoring').value).map(row => {
+    const data = raceLapData[row.tid];
+    return {
+      pos: row.position, tid: row.tid, name: transponderNames[row.tid] || ('Машина #' + row.tid),
+      lapsCount: row.laps, laps: data.laps, bestLap: row.best_ms, avgLap: row.avg_ms, lastLap: row.last_ms,
+      best3: row.best3_ms, best3Index: row.best3_from === null ? -1 : row.best3_from - 1,
+      totalTime: row.total_ms, driverFinished: data.driverFinished, timedOut: !!data.timedOut,
+    };
   });
 }
 
@@ -2130,7 +2283,7 @@ function generateReport() {
   </button>
 </div>
 <h1>Virage Race — ${esc($('raceTitle').textContent)}</h1>
-<p class="meta">${date} &nbsp;|&nbsp; ${time} &nbsp;|&nbsp; ${isStaggeredMode() ? 'Раздельный старт (' + $('raceDuration').value + ' мин)' : (getRaceDurationMs() > 0 ? 'Массовый старт (' + $('raceDuration').value + ' мин)' : 'Массовый старт')} &nbsp;|&nbsp; Время: ${esc(raceTime)} &nbsp;|&nbsp; Участников: ${entries.length}</p>
+<p class="meta">${date} &nbsp;|&nbsp; ${time} &nbsp;|&nbsp; ${esc($('activeRules').textContent)} &nbsp;|&nbsp; Время: ${esc(raceTime)} &nbsp;|&nbsp; Участников: ${entries.length}</p>
 
 <h2>Итоговая таблица</h2>
 <table>
@@ -2139,9 +2292,9 @@ function generateReport() {
 </tr></thead><tbody>`;
 
   entries.forEach(e => {
-    const posClass = e.pos <= 3 ? ` class="pos-${e.pos}"` : '';
+    const posClass = e.pos != null && e.pos <= 3 ? ` class="pos-${e.pos}"` : '';
     html += `<tr${posClass}>
-      <td>${e.pos}</td>
+      <td>${e.pos ?? '—'}</td>
       <td class="name">${esc(e.name)}</td>
       <td>${esc(e.tid)}</td>
       <td>${e.lapsCount}</td>
@@ -2161,14 +2314,7 @@ function generateReport() {
 
     entries.forEach(e => {
       // Find best 3 consecutive window start index
-      let b3start = -1;
-      if (e.laps.length >= 3) {
-        let best = Infinity;
-        for (let j = 0; j <= e.laps.length - 3; j++) {
-          const sum = e.laps[j] + e.laps[j + 1] + e.laps[j + 2];
-          if (sum < best) { best = sum; b3start = j; }
-        }
-      }
+      const b3start = e.best3Index;
       html += `<tr><td class="name">${esc(e.name)}</td>`;
       for (let i = 0; i < maxLaps; i++) {
         if (i < e.laps.length) {
@@ -2218,7 +2364,7 @@ function exportRaceExcel() {
   // Sheet 1: Summary
   xml += '<Worksheet ss:Name="Результаты">\n<Table>\n';
   // Title row
-  xml += `<Row><Cell ss:StyleID="Title"><Data ss:Type="String">Virage Race — ${esc($('raceTitle').textContent)} — ${date} — ${raceTime}</Data></Cell></Row>\n`;
+  xml += `<Row><Cell ss:StyleID="Title"><Data ss:Type="String">Virage Race — ${esc($('raceTitle').textContent)} — ${esc($('activeRules').textContent)} — ${date} — ${raceTime}</Data></Cell></Row>\n`;
   xml += '<Row></Row>\n';
   // Header
   xml += '<Row>';
@@ -2229,7 +2375,7 @@ function exportRaceExcel() {
   // Data
   entries.forEach(e => {
     xml += '<Row>';
-    xml += `<Cell><Data ss:Type="Number">${e.pos}</Data></Cell>`;
+    xml += e.pos === null ? '<Cell/>' : `<Cell><Data ss:Type="Number">${e.pos}</Data></Cell>`;
     xml += `<Cell><Data ss:Type="String">${esc(e.name)}</Data></Cell>`;
     xml += `<Cell><Data ss:Type="String">${e.tid}</Data></Cell>`;
     xml += `<Cell><Data ss:Type="Number">${e.lapsCount}</Data></Cell>`;
@@ -2249,14 +2395,7 @@ function exportRaceExcel() {
   xml += '</Row>\n';
 
   entries.forEach(e => {
-    let b3start = -1;
-    if (e.laps.length >= 3) {
-      let best = Infinity;
-      for (let j = 0; j <= e.laps.length - 3; j++) {
-        const sum = e.laps[j] + e.laps[j + 1] + e.laps[j + 2];
-        if (sum < best) { best = sum; b3start = j; }
-      }
-    }
+    const b3start = e.best3Index;
     xml += '<Row>';
     xml += `<Cell><Data ss:Type="String">${esc(e.name)}</Data></Cell>`;
     for (let i = 0; i < maxLaps; i++) {
