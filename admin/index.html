@@ -5,39 +5,37 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://virage-race.containerapps.ru; base-uri 'none'; object-src 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'">
   <title>Архив заездов · Virage Race</title>
   <link rel="icon" href="../logo.png">
-  <link rel="stylesheet" href="admin.css?v=2">
-  <script src="../api-config.js?v=cloud1" defer></script>
-  <script src="admin.js?v=2" defer></script>
+  <link rel="stylesheet" href="admin.css?v=local1">
+  <script src="../local-archive.js" defer></script>
+  <script src="admin.js?v=local1" defer></script>
 </head>
 <body>
   <main>
     <header>
       <a href="../" class="brand"><img src="../logo.png" alt="Вираж" width="46" height="46"><span>Virage <b>Race</b></span></a>
       <a href="../" id="back">К хронометражу →</a>
-      <button id="logout" hidden>Выйти</button>
     </header>
-    <section id="gate">
-      <form class="panel" id="login" method="post">
-        <div class="kicker">Вход администратора</div>
-        <h1>Архив заездов</h1>
-        <label>Пароль<input id="password" type="password" autocomplete="current-password" maxlength="256" required disabled></label>
-        <button id="enter" class="primary" disabled>Войти</button>
-        <p id="loginMessage" role="status"></p>
-        <noscript>Включите JavaScript, чтобы войти.</noscript>
-      </form>
-    </section>
-    <section id="dashboard" hidden>
+    <noscript>Включите JavaScript, чтобы открыть локальный архив.</noscript>
+    <section id="dashboard">
       <div class="row title"><h1>Архив заездов</h1><small id="timezone"></small></div>
+      <div class="row backup">
+        <small>Заезды хранятся в этом браузере. Перед очисткой данных сайта скачайте копию.</small>
+        <div class="row tools">
+          <button id="backup" disabled>Скачать архив</button>
+          <button id="restore" disabled>Импорт из JSON</button>
+          <input type="file" id="file" accept=".json,application/json" hidden>
+        </div>
+      </div>
+      <p id="backupStatus" role="status"></p>
       <form id="filters" class="panel">
         <label>С даты<input type="date" id="from"></label>
         <label>По дату<input type="date" id="to"></label>
         <label>Режим старта<select id="mode">
           <option value="">Любой</option><option value="mass">Массовый</option><option value="staggered">Раздельный</option>
         </select></label>
-        <label>Браузер<input id="browser" maxlength="64" spellcheck="false" placeholder="Имя или ID"></label>
         <label>Участник<input id="driver" maxlength="120" placeholder="Имя или № чипа"></label>
         <div class="row actions">
           <button type="submit" class="primary" id="apply">Показать</button>
@@ -52,16 +50,8 @@
             <button data-tab="results" aria-pressed="false">Результаты</button>
             <button data-tab="drivers" aria-pressed="false">Участники</button>
             <button data-tab="passings" aria-pressed="false">Проезды</button>
-            <button data-tab="browsers" aria-pressed="false">Браузеры</button>
           </nav>
-          <div class="row tools">
-            <select id="scope" form="filters" aria-label="Какие заезды показать">
-              <option value="">Все заезды</option>
-              <option value="real">Без тестовых</option>
-              <option value="demo">Только тестовые</option>
-            </select>
-            <button id="csv" disabled>Скачать CSV</button>
-          </div>
+          <button id="csv" disabled>Скачать CSV</button>
         </div>
         <p id="notice" role="status"></p>
         <div id="rows"></div>
@@ -76,19 +66,6 @@
         <button id="close" aria-label="Закрыть">Закрыть</button>
       </div>
       <div id="run"></div>
-    </dialog>
-    <dialog id="nameDialog" aria-labelledby="nameTitle">
-      <form id="nameForm">
-        <h2 id="nameTitle">Имя браузера</h2>
-        <div id="nameId" class="mono"></div>
-        <label>Название<input id="browserName" maxlength="64" autocomplete="off" placeholder="Например, ноутбук судьи"></label>
-        <small>Имя будет видно в архиве для всех заездов этого браузера. Оставьте поле пустым, чтобы убрать имя.</small>
-        <p id="nameError" role="alert" class="error"></p>
-        <div class="row">
-          <button type="button" id="nameCancel">Отмена</button>
-          <button class="primary" id="nameSave">Сохранить</button>
-        </div>
-      </form>
     </dialog>
   </main>
 </body>

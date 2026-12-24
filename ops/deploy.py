@@ -95,6 +95,11 @@ def main():
         return reply.json()
 
     service = call()
+    if not args.publish and service["status"] == "suspended":
+        if service["projectId"] != config["project"] or service["name"] != NAME:
+            raise RuntimeError("Unexpected project or service")
+        print(NAME, "suspended", service["configuration"]["ingress"]["publicUri"])
+        return
     template = production_template(service, config)
     current = template["containers"][0]
     if not current["image"].startswith(registry + "/api@"):

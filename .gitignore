@@ -16,3 +16,6 @@ local/
 data/
 tmp/
 node_modules/
+
+# Offline race backups
+virage-races*.json

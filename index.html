@@ -4,7 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Virage Race — RC Transponder Decoder</title>
-  <script src="api-config.js?v=cloud1"></script>
+  <meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; base-uri 'none'">
+  <meta name="referrer" content="no-referrer">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -132,16 +133,14 @@
     .app-footer b { color: var(--text); }
     .app-footer a { color: var(--accent); text-decoration: underline; }
     .archive-info { margin-top: 7px; font-size: 11px; line-height: 1.7; overflow-wrap: anywhere; }
-    .archive-browser { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 3px 6px; }
-    #browserId { font-family: var(--mono); user-select: all; }
     .archive-info .archive-link {
       padding: 2px 8px; border-radius: 6px; color: var(--text); text-decoration: none;
       font-weight: 600; white-space: nowrap; line-height: 18px;
     }
     .archive-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     #archiveStatus.warning { color: var(--yellow); }
-    #archiveRetry { padding: 2px 5px; width: auto; font-size: inherit; color: var(--text); background: none; text-decoration: underline; }
-    #archiveRetry[hidden] { display: none; }
+    #savePending { padding: 2px 5px; width: auto; font-size: inherit; color: var(--text); background: none; text-decoration: underline; }
+    #savePending[hidden] { display: none; }
 
     /* ── Scan Progress ── */
     .scan-progress {
@@ -421,7 +420,6 @@
     }
     @media (max-width: 460px) {
       .app-footer { padding-inline: 0; }
-      .archive-browser .id-label { flex-basis: 100%; }
     }
   </style>
 </head>
@@ -605,21 +603,18 @@
     <div class="app-footer">
       Автор: <b>Rai220</b> &nbsp;|&nbsp; Лицензия: <b>MIT</b> &nbsp;|&nbsp;
       <a href="https://github.com/Rai220/virage-race" target="_blank" rel="noopener">GitHub</a>
-      <div class="archive-info" title="После остановки гонки на сервер передаются ID браузера, участники, проезды и результаты.">
-        <div class="archive-browser">
-          <span class="id-label">ID браузера</span>
-          <span id="browserId">…</span>
-          <a class="btn-secondary archive-link" href="admin/" target="_blank" rel="noopener noreferrer"
-             title="Открыть архив заездов в новой вкладке">Все заезды</a>
-        </div>
-        <span id="archiveStatus" role="status"></span>
-        <button type="button" id="archiveRetry" hidden>Повторить отправку</button>
+      <div class="archive-info">
+        <a class="btn-secondary archive-link" href="admin/" target="_blank" rel="noopener noreferrer"
+           title="Открыть локальный архив в новой вкладке">Все заезды</a>
+        <span id="archiveStatus" role="status" class="warning">Архив недоступен. Сохраните отчёт после гонки.</span>
+        <button type="button" id="savePending" hidden>Скачать несохранённые заезды</button>
       </div>
     </div>
   </div>
 
-<script src="archive.js"></script>
+<script src="local-archive.js"></script>
 <script>
+if (location.protocol === 'file:') document.querySelector('.archive-link').href = 'admin/index.html';
 // ── Constants ──
 const CP2110_VID = 0x10C4;
 const CP2110_PID = 0x86B9;
@@ -1523,7 +1518,6 @@ function getRaceElapsed() {
 let countdownCancelled = false;
 
 function startRace() {
-  window.raceArchive?.setRacing(true);
   $('raceStartBtn').disabled = true;
   countdownCancelled = false;
 
@@ -1546,7 +1540,6 @@ function startRace() {
 
   overlay.querySelector('#cdCancel').onclick = () => {
     countdownCancelled = true;
-    window.raceArchive?.setRacing(false);
     overlay.remove();
     $('raceStartBtn').disabled = false;
     showToast('Старт отменён', 'warning');
@@ -1599,7 +1592,6 @@ function launchRace() {
   racePausedTotal = 0;
   racePauseStart = null;
   raceLapData = {};
-  window.raceArchive?.setRacing(true);
   raceArchiveData = {
     started_at: raceStartTime, start_decoder_ms: raceStartDecoderTime,
     mode: $('raceMode').value, limit_ms: Math.round(getRaceDurationMs()),
@@ -1722,7 +1714,7 @@ function stopRace() {
   showToast('Гонка завершена!', 'info');
   appendRaw('RACE', `Finish — ${formatRaceTime(elapsed)}`);
 
-  // The archive owns this completed run. Reset/clear cannot affect a pending upload.
+  // The archive owns this completed run. Reset/clear cannot affect an in-progress save.
   const snapshot = raceArchiveData;
   raceArchiveData = null;
   snapshot.ended_at = end;
@@ -1735,13 +1727,13 @@ function stopRace() {
     p.name = (p.name || transponderNames[p.tid] || ('Машина #' + p.tid)).slice(0, 120);
   }
   window.raceArchive?.finish(snapshot).catch(() => {
-    $('archiveStatus').textContent = 'Не удалось сохранить заезд. Доступен отчёт.';
+    $('archiveStatus').classList.add('warning');
+    $('archiveStatus').textContent = 'Не удалось сохранить заезд. Скачайте отчёт.';
   });
 }
 
 function resetRace() {
   raceArchiveData = null;
-  window.raceArchive?.setRacing(false);
   raceActive = false;
   racePaused = false;
   raceFinished = false;

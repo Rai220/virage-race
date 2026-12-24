@@ -10,9 +10,8 @@ check:
 	uv export --locked --no-default-groups --no-hashes --no-emit-project --no-header --format requirements-txt | diff - requirements.txt
 	.venv/bin/ruff check server ops tests
 	.venv/bin/ruff format --check server ops tests
-	node --check archive.js
+	node --check local-archive.js
 	node --check admin/admin.js
-	node --check api-config.js
 	git diff --check
 
 test:

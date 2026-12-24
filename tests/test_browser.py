@@ -1,8 +1,9 @@
 """Drive the real UI + Robitronic packet parser, without a physical USB decoder."""
 
-import secrets
+import json
 import threading
 from contextlib import contextmanager
+from pathlib import Path
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
@@ -19,18 +20,17 @@ class Quiet(WSGIRequestHandler):
 
 
 @contextmanager
-def site(folder, password):
-    app, vault = preview(folder, password)
+def site():
+    app = preview()
     server = make_server("127.0.0.1", 8791, app, request_handler=Quiet)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        yield vault
+        yield
     finally:
         server.shutdown()
         thread.join()
         server.server_close()
-        vault.db.close()
 
 
 @pytest.fixture(scope="module")
@@ -42,20 +42,37 @@ def chromium():
 
 
 @pytest.fixture
-def running(tmp_path, chromium):
-    password = secrets.token_urlsafe(24)
-    with site(tmp_path, password) as vault:
+def running(chromium):
+    with site():
         context = chromium.new_context()
         page = context.new_page()
         errors = []
-        requests = []
+        unexpected = []
+        context.on("page", lambda p: p.on("pageerror", lambda e: errors.append(str(e))))
         page.on("pageerror", lambda e: errors.append(str(e)))
-        page.on("request", lambda r: requests.append(r) if "/api/" in r.url else None)
+
+        def observe(request):
+            if request.url.startswith("blob:"):
+                return
+            if (
+                request.method != "GET"
+                or not request.url.startswith(URL)
+                or request.resource_type not in {"script", "image", "stylesheet", "document"}
+            ):
+                unexpected.append((request.method, request.url, request.resource_type))
+
+        context.on("request", observe)
         page.goto(URL)
-        page.wait_for_function("document.getElementById('browserId').textContent.length === 36")
-        yield page, vault.db, requests, password
+        expect(page.locator("#archiveStatus")).to_contain_text("только в этом браузере")
+        yield page
         context.close()
         assert not errors
+        assert not unexpected
+
+
+def saved(page):
+    expect(page.locator("#archiveStatus")).to_have_text("Заезд сохранён в этом браузере.")
+    return page.evaluate("raceArchive.all()")
 
 
 def packet(page, tid, tick):
@@ -81,59 +98,68 @@ def race(page, name="Аня"):
         packet(page, 123, tick)
 
 
-def test_offline_reopen_and_retry(running):
-    page, db, requests, _ = running
-    browser = page.locator("#browserId").inner_text()
+def test_offline_reopen_and_reset(running):
+    page = running
     page.context.set_offline(True)
     race(page)
+    page.locator("#clearBtn").click()
     page.locator("#raceStopBtn").click()
-    expect(page.locator("#archiveRetry")).to_be_visible()
     expect(page.locator("#raceExcelBtn")).to_be_visible()
+    (first,) = saved(page)
     page.locator("#raceResetBtn").click()
     page.context.set_offline(False)
     page.reload()
-    expect(page.locator("#browserId")).to_have_text(browser)
-    expect(page.locator("#archiveRetry")).to_be_visible()
+    assert page.evaluate("raceArchive.all()") == [first]
+    assert page.evaluate("transponderNames['123']") == "Аня"
     race(page, "Вася")
-    expect(page.locator("#archiveRetry")).to_be_hidden()
-    assert not requests
     page.locator("#raceStopBtn").click()
-    expect(page.locator("#archiveStatus")).to_have_text("Результаты сохранены")
-    assert len(requests) == 1
-    assert len(requests[0].post_data_json["races"]) == 2
-    assert db.execute("SELECT count(*) FROM races").fetchone()[0] == 2
-    assert db.execute("SELECT count(*) FROM browsers").fetchone()[0] == 1
-    assert db.execute("SELECT count(*) FROM passings").fetchone()[0] == 8
+    races = saved(page)
+    assert len(races) == 2
+    assert first in races
+    assert sum(len(r["passings"]) for r in races) == 8
+    assert sorted(r["results"][0]["name"] for r in races) == ["Аня", "Вася"]
 
 
-def test_lost_receipt_and_clear(running):
-    page, db, requests, _ = running
+def test_old_pending_race_migrates_and_other_profile_is_empty(running, chromium):
+    from server.examples import example
 
-    def without_receipt(route):
-        assert route.fetch().ok
-        route.abort()
-
-    page.route("**/api/v1/races", without_receipt, times=1)
-    race(page)
-    page.locator("#clearBtn").click()
-    assert not requests
-    page.locator("#raceStopBtn").click()
-    expect(page.locator("#archiveRetry")).to_be_visible()
-    page.locator("#raceResetBtn").click()
-    page.locator("#archiveRetry").click()
-    expect(page.locator("#archiveStatus")).to_have_text("Результаты сохранены")
-    assert len(requests) == 2
-    assert db.execute("SELECT count(*) FROM races").fetchone()[0] == 1
-    assert tuple(db.execute("SELECT laps, best_ms, best3_ms, avg_ms FROM results").fetchone()) == (
-        3,
-        3000,
-        10800,
-        3600,
+    page = running
+    old = example(1600000000000, [(123, "До обновления")], 0)
+    page.goto(URL + "logo.png")
+    page.evaluate(
+        """async race => {
+        await new Promise((resolve, reject) => {
+            const del = indexedDB.deleteDatabase("virage-race-archive");
+            del.onsuccess = resolve;
+            del.onerror = reject;
+        });
+        await new Promise((resolve, reject) => {
+            const r=indexedDB.open("virage-race-archive",1);
+            r.onupgradeneeded = () => {
+                r.result.createObjectStore('settings').put({id:"legacy"}, "browser");
+                const q=r.result.createObjectStore('outbox',{keyPath:'id'});
+                q.createIndex('byEnd','ended_at');
+                q.add(race);
+            };
+            r.onsuccess=()=>{r.result.close(); resolve();};
+            r.onerror=reject;
+        });
+    }""",
+        old,
     )
+    page.goto(URL)
+    assert page.evaluate("raceArchive.all()") == [old]
+    page.goto(URL + "admin/")
+    expect(page.locator("#rows")).to_contain_text("До обновления")
+    isolated = chromium.new_context()
+    other = isolated.new_page()
+    other.goto(URL + "admin/")
+    expect(other.locator("#rows")).to_contain_text("Здесь появятся результаты")
+    isolated.close()
 
 
 def test_pause_unknown_driver_and_no_practice(running):
-    page, db, requests, _ = running
+    page = running
     page.evaluate("transponderNames['75']='Лев'")
     packet(page, 75, 100)
     page.evaluate("launchRace()")
@@ -143,33 +169,26 @@ def test_pause_unknown_driver_and_no_practice(running):
     page.locator("#regSaveBtn").click()
     page.locator("#racePauseBtn").click()
     packet(page, 77, 9400)
-    assert not requests
     page.locator("#raceStopBtn").click()
-    expect(page.locator("#archiveStatus")).to_have_text("Результаты сохранены")
+    races = saved(page)
     packet(page, 75, 12500)
-    assert len(requests) == 1
-    assert [tuple(r) for r in db.execute("SELECT name,status FROM passings ORDER BY n")] == [
+    assert [(p["name"], p["status"]) for p in races[0]["passings"]] == [
         ('Ника "Тест"', "start"),
         ('Ника "Тест"', "lap"),
         ('Ника "Тест"', "paused"),
     ]
-    assert db.execute("SELECT pauses FROM races").fetchone()[0] != "[]"
+    assert len(races[0]["pauses"]) == 1
 
 
-def test_admin_browser_and_csv(running, tmp_path):
-    page, _, requests, password = running
+def test_local_archive_and_csv(running, tmp_path):
+    page = running
     malicious = '=1+1,"<b>Это имя</b>"'
     race(page, malicious)
     page.locator("#raceStopBtn").click()
-    expect(page.locator("#archiveStatus")).to_have_text("Результаты сохранены")
-    browser = page.locator("#browserId").inner_text()
+    saved(page)
     page.goto(URL + "admin/")
-    expect(page.locator("#dashboard")).to_be_hidden()
-    page.locator("#password").fill("wrong")
-    page.locator("#enter").click()
-    expect(page.locator("#loginMessage")).to_have_text("Неверный пароль.")
-    page.locator("#password").fill(password)
-    page.locator("#enter").click()
+    expect(page.locator("#dashboard")).to_be_visible()
+    expect(page.locator("input[type=password]")).to_have_count(0)
     expect(page.locator("#rows tbody tr")).to_have_count(1)
     page.locator("#rows button.link").first.click()
     expect(page.locator("#detail")).to_be_visible()
@@ -177,7 +196,6 @@ def test_admin_browser_and_csv(running, tmp_path):
     expect(page.locator("#run")).to_contain_text("00:10.800")
     expect(page.locator("#run b")).to_have_count(0)
     page.locator("#close").click()
-    page.locator("#browser").fill(browser[0:10])
     page.locator("#driver").fill("это ИМЯ")
     page.locator("[data-tab=results]").click()
     expect(page.locator("#rows")).to_contain_text("00:10.800")
@@ -193,7 +211,6 @@ def test_admin_browser_and_csv(running, tmp_path):
     lines = csv.read_text(encoding="utf-8-sig").splitlines()
     assert len(lines) == 5
     assert all("'=1+1" in line for line in lines[1:])
-    assert all(password not in req.url for req in requests)
     assert not page.evaluate("Object.keys(localStorage).some(k => k.match(/token|session|password/i))")
     for width in [1440, 768, 390, 320]:
         page.set_viewport_size({"width": width, "height": 820})
@@ -201,15 +218,11 @@ def test_admin_browser_and_csv(running, tmp_path):
     page.locator("#driver").fill("несуществующий")
     page.locator("#apply").click()
     expect(page.locator("#rows")).to_contain_text("Ничего не найдено")
-    page.locator("#logout").click()
-    expect(page.locator("#dashboard")).to_be_hidden()
-    expect(page.locator("#rows")).to_be_empty()
-    expect(page.locator("#password")).to_have_value("")
 
 
 @pytest.mark.parametrize("mode", ["staggered", "mass"])
 def test_timed_finish(running, mode):
-    page, db, requests, _ = running
+    page = running
     page.locator("#raceMode").select_option(mode)
     page.locator("#raceDuration").fill("1")
     page.evaluate("""() => {
@@ -227,83 +240,62 @@ def test_timed_finish(running, mode):
     packet(page, 2, 64000)
     packet(page, 1, 65500)
     packet(page, 2, 71000)
-    assert not requests
     entries = page.evaluate("getRaceSortedEntries()")
     page.locator("#raceStopBtn").click()
-    expect(page.locator("#archiveStatus")).to_have_text("Результаты сохранены")
-    assert len(requests) == 1
+    races = saved(page)
+    run = races[0]
     assert [
-        tuple(r)
-        for r in db.execute("SELECT position,tid,total_ms,laps,finished FROM results ORDER BY position")
+        (n, r["tid"], r["total_ms"], r["laps"], r["finished"]) for n, r in enumerate(run["results"], 1)
     ] == [(e["pos"], int(e["tid"]), e["totalTime"], e["lapsCount"], True) for e in entries]
-    assert db.execute("SELECT count(*) FROM passings WHERE status='finished'").fetchone()[0] == 1
-    assert db.execute("SELECT count(*) FROM passings WHERE status='late'").fetchone()[0] == (
-        mode == "mass"
-    )
-
-
-def test_browser_ids_tabs_and_contexts(running, chromium):
-    page, _, requests, _ = running
-    browser = page.locator("#browserId").inner_text()
-    other = page.context.new_page()
-    other.goto(URL)
-    expect(other.locator("#browserId")).to_have_text(browser)
-    other.close()
-    isolated = chromium.new_context()
-    other = isolated.new_page()
-    other.goto(URL)
-    other.wait_for_function("document.getElementById('browserId').textContent.length === 36")
-    assert other.locator("#browserId").inner_text() != browser
-    isolated.close()
-    page.evaluate("launchRace(); stopRace()")
-    expect(page.locator("#raceResetBtn")).to_be_visible()
-    assert not requests
+    statuses = [p["status"] for p in run["passings"]]
+    assert statuses.count("finished") == 1
+    assert statuses.count("late") == (mode == "mass")
 
 
 def test_archive_link_keeps_race_open(running):
-    page, _, requests, _ = running
+    page = running
     page.evaluate("launchRace()")
     link = page.get_by_role("link", name="Все заезды")
-    expect(page.locator("#browserId + a")).to_have_text("Все заезды")
     with page.context.expect_page() as opened:
         link.click()
     archive = opened.value
     expect(archive).to_have_url(URL + "admin/")
-    expect(archive.locator("#password")).to_be_visible()
-    expect(archive.locator("#dashboard")).to_be_hidden()
+    expect(archive.locator("#rows")).to_contain_text("Здесь появятся результаты")
     expect(page.locator("#raceStopBtn")).to_be_visible()
     assert page.evaluate("raceActive")
-    assert not requests
+    page.evaluate("stopRace()")
+    assert page.evaluate("raceArchive.all()") == []
     archive.close()
 
 
-def test_blocked_storage_and_503(running):
-    page, _, requests, _ = running
+def test_blocked_storage_and_recovery_download(running):
+    page = running
     page.add_init_script("""
         for (const key of ['localStorage','indexedDB']) Object.defineProperty(window,key,{
             get() {throw new Error('Blocked');}
         });
     """)
-    page.route("**/api/v1/races", lambda route: route.fulfill(status=503, body="{}"))
     page.reload()
-    expect(page.locator("#archiveStatus")).to_contain_text("Временное хранение")
+    expect(page.locator("#archiveStatus")).to_contain_text("Локальный архив недоступен")
     race(page)
     page.locator("#raceStopBtn").click()
-    expect(page.locator("#archiveStatus")).to_contain_text("503")
+    expect(page.locator("#archiveStatus")).to_contain_text("Вне архива — 1")
     with page.expect_download() as file:
         page.locator("#raceExcelBtn").click()
     assert file.value.suggested_filename.endswith(".xls")
     page.locator("#raceResetBtn").click()
+    with page.expect_download() as file:
+        page.locator("#savePending").click()
+    assert len(json.loads(file.value.path().read_text())["races"][0]["passings"]) == 4
     page.locator("#raceStartBtn").click()
     page.locator("#cdCancel").click()
-    assert len(requests) == 1
     expect(page.locator("#raceStartBtn")).to_be_enabled()
 
 
 def test_decoder_controls_and_back_to_back_races(running):
-    page, db, requests, _ = running
+    page = running
     # Only the CP2110 is simulated. Exercise connect, countdown, fragmented HID frames,
-    # operator controls and a second finish while the server is still answering.
+    # operator controls and a second finish immediately after reset.
     page.add_init_script("""
         const device = Object.assign(new EventTarget(), {
             opened: false, productName: 'CP2110 test', vendorId: 0x10c4, productId: 0x86b9,
@@ -335,77 +327,71 @@ def test_decoder_controls_and_back_to_back_races(running):
     page.locator("#regNameInput").fill("Ира")
     page.locator("#regSaveBtn").click()
     page.evaluate("sendFrame(312,5000)")
-    assert not requests
-    held = []
-    page.route("**/api/v1/races", lambda route: held.append(route), times=1)
-    with page.expect_request("**/api/v1/races"):
-        page.get_by_role("button", name="Конец гонки").click()
+    page.get_by_role("button", name="Конец гонки").click()
     expect(page.locator("#raceReportBtn")).to_be_visible()
     page.locator("#raceResetBtn").click()
     page.evaluate("launchRace(); sendFrame(312,9000);sendFrame(312,13000);")
     page.get_by_role("button", name="Конец гонки").click()
-    expect(page.locator("#archiveStatus")).to_contain_text("Ожидают отправки")
-    assert len(held) == 1
-    held[0].continue_()
-    expect(page.locator("#archiveStatus")).to_have_text("Результаты сохранены")
-    assert len(requests) == 2
-    assert db.execute("SELECT count(*) FROM races").fetchone()[0] == 2
-    assert [tuple(row) for row in db.execute("SELECT tid,name,laps,best_ms FROM results")] == [
-        (312, "Ира", 1, 4000),
-        (312, "Ира", 1, 4000),
-    ]
+    races = saved(page)
+    assert len(races) == 2
+    for run in races:
+        (result,) = run["results"]
+        assert (result["tid"], result["name"], result["laps"]) == (312, "Ира", 1)
+        assert run["passings"][1]["lap_ms"] == 4000
     page.locator("#connectBtn").click()
     expect(page.locator("#statusText")).to_have_text("Отключено")
 
 
-def test_browser_names_filter_and_export(running, tmp_path):
-    page, db, _, password = running
-    from server.api import now_ms
-    from server.examples import seed
+def test_import_export_filter_and_pagination(running, tmp_path):
+    from server.examples import example
 
-    with db:
-        seed(db, now_ms())
+    page = running
     page.goto(URL + "admin/")
-    page.locator("#password").fill(password)
-    page.locator("#enter").click()
-    expect(page.locator("#rows tbody tr")).to_have_count(6)
-    page.locator("#scope").select_option("real")
-    expect(page.locator("#rows")).to_contain_text("Ничего не найдено")
-    page.locator("#scope").select_option("demo")
-    page.locator("[data-tab=browsers]").click()
+    expect(page.locator("#restore")).to_be_enabled()
+    races = [example(1600000000000 + i * 600000, [(77, "Даша"), (78, "Маша")], i) for i in range(32)]
+    archive = tmp_path / "archive.json"
+    archive.write_text(json.dumps({"format": "virage-race-v1", "races": races}))
+    page.locator("#file").set_input_files(archive)
+    expect(page.locator("#backupStatus")).to_contain_text("Добавлено заездов — 32")
+    expect(page.locator("#rows tbody tr")).to_have_count(30)
+    page.locator("#next").click()
     expect(page.locator("#rows tbody tr")).to_have_count(2)
-    first = page.locator("#rows tbody tr").first
-    first.locator(".edit-name").click()
-    name = '=Трасса "<b>А</b>"'
-    page.locator("#browserName").fill(name)
-    page.locator("#nameSave").click()
-    expect(first).to_contain_text(name)
-    expect(first.locator("b")).to_have_count(0)
-    expect(page.locator("#rows tbody tr").last).to_contain_text("Малый зал")
-    page.locator("#browser").fill("тРАССА")
-    page.locator("[data-tab=races]").click()
-    expect(page.locator("#rows tbody tr")).to_have_count(3)
     with page.expect_download() as file:
         page.locator("#csv").click()
-    csv = tmp_path / "aliases.csv"
-    file.value.save_as(csv)
-    raw = csv.read_text(encoding="utf-8-sig")
-    assert "browser_name,is_demo" in raw and "'=Трасса" in raw and len(raw.splitlines()) == 4
-    page.locator("#rows tbody tr .link").first.click()
-    expect(page.locator("#detail")).to_contain_text(name)
-    page.locator("#detail .edit-name").click()
-    page.locator("#browserName").fill("")
-    page.locator("#nameSave").click()
-    expect(page.locator("#detail")).to_contain_text("Без имени")
-    page.locator("#close").click()
-    expect(page.locator("#rows tbody tr")).to_have_count(3)
-    expect(page.locator("#rows")).not_to_contain_text(name)
-    assert db.execute("SELECT count(*) FROM browser_labels WHERE name=''").fetchone()[0] == 1
+    assert len(file.value.path().read_text().splitlines()) == 33
+    page.locator("#file").set_input_files(archive)
+    expect(page.locator("#backupStatus")).to_contain_text("Добавлено заездов — 0")
+    page.locator("#mode").select_option("staggered")
+    page.locator("#driver").fill("#77")
+    page.locator("[data-tab=results]").click()
+    expect(page.locator("#rows tbody tr")).to_have_count(2)
+    expect(page.locator("#rows")).not_to_contain_text("Маша")
+    with page.expect_download() as file:
+        page.locator("#backup").click()
+    items = json.loads(file.value.path().read_text())["races"]
+    assert sorted(items, key=lambda r: r["started_at"]) == races
+    archive.write_text(json.dumps({"format": "virage-race-v1", "races": [{**races[0], "id": "bad"}]}))
+    page.locator("#file").set_input_files(archive)
+    expect(page.locator("#backupStatus")).to_contain_text("Импорт не выполнен")
+    assert len(page.evaluate("raceArchive.all()")) == 32
+
+
+def test_from_disk(chromium):
+    context = chromium.new_context(offline=True)
+    page = context.new_page()
+    page.goto((Path(__file__).resolve().parents[1] / "index.html").as_uri())
+    race(page)
+    page.locator("#raceStopBtn").click()
+    saved(page)
+    with context.expect_page() as opened:
+        page.get_by_role("link", name="Все заезды").click()
+    expect(opened.value.locator("#rows")).to_contain_text("Аня")
+    context.close()
 
 
 def test_timing_unaffected_if_archive_script_does_not_load(running):
-    page, _, requests, _ = running
-    page.route("**/archive.js", lambda route: route.abort())
+    page = running
+    page.route("**/local-archive.js", lambda route: route.abort())
     page.reload()
     race(page)
     page.locator("#raceStopBtn").click()
@@ -416,4 +402,3 @@ def test_timing_unaffected_if_archive_script_does_not_load(running):
     assert download.value.suggested_filename.endswith(".xls")
     page.locator("#raceResetBtn").click()
     expect(page.locator("#raceStartBtn")).to_be_enabled()
-    assert not requests

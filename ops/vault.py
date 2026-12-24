@@ -4,13 +4,14 @@ import argparse
 import base64
 import datetime as dt
 import getpass
+import json
 import os
 import subprocess
 from pathlib import Path
 
 import requests
 
-from server import auth, storage
+from server import auth, reports, storage
 
 from .cloud import HOME, NAME, authenticate, bucket_client, settings
 
@@ -67,6 +68,29 @@ def backup():
     return dest
 
 
+def export_local(source, out):
+    """Export race snapshots only. Never copy credentials, sessions or browser IDs."""
+    db = storage.restore(source.read_bytes(), KEY.read_bytes())
+    races = []
+    try:
+        for (rid,) in db.execute("SELECT id FROM races ORDER BY started_at"):
+            race = reports.detail(db, {"race_id": rid})
+            for field in ("browser_id", "browser_name", "is_demo", "received_at"):
+                del race[field]
+            for result in race["results"]:
+                result["finished"] = bool(result["finished"])
+                for field in ("race_id", "position", "best_ms", "best3_ms", "avg_ms", "last_ms"):
+                    del result[field]
+            for passing in race["passings"]:
+                del passing["n"], passing["lap_no"]
+            races.append(race)
+    finally:
+        db.close()
+    data = {"format": "virage-race-v1", "races": races}
+    private_file(out, json.dumps(data, ensure_ascii=False).encode())
+    print("Exported", len(races), "races ·", out)
+
+
 def change_password():
     config = settings()
     verifier = auth.password_hash(prompt())
@@ -89,7 +113,7 @@ def change_password():
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["backup", "restore-local", "password"])
+    parser.add_argument("command", choices=["backup", "restore-local", "export-local", "password"])
     parser.add_argument("--source", type=Path)
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
@@ -97,9 +121,12 @@ def main():
         change_password()
     elif args.command == "backup":
         backup()
-    elif args.command == "restore-local":
+    else:
         if not args.source or not args.out:
             parser.error("Both --source and --out are required")
+        if args.command == "export-local":
+            export_local(args.source, args.out)
+            return
         db = storage.restore(args.source.read_bytes(), KEY.read_bytes())
         db.execute("DELETE FROM sessions")
         db.commit()

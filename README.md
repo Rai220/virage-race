@@ -13,7 +13,7 @@ Single-page WebHID app for reading RC transponder passings from CP2110-based dec
 - Tracks race state: start, stop, reset.
 - Calculates lap metrics per transponder (laps count, last lap, best lap, average lap, total time).
 - Stores transponder names in browser local storage.
-- Archives each nonempty race when the operator presses “Конец гонки” (End race), without requiring user accounts.
+- Archives each nonempty race when the operator presses “Конец гонки” (End race), in the current browser profile.
 - Includes raw log and hex dump views for diagnostics.
 
 ## Supported devices
@@ -39,34 +39,31 @@ Single-page WebHID app for reading RC transponder passings from CP2110-based dec
 ## Use online
 
 - [Live timing](https://krestnikov.org/virage-race/)
-- [Admin archive](https://krestnikov.org/virage-race/admin/)
+- [Local race archive](https://krestnikov.org/virage-race/admin/)
 
-The footer shows a random ID stored in IndexedDB for this browser profile. Drivers are identified by transponder and name. Clearing site data changes the ID and discards any unsent finishes.
+Timing, names and race records stay in the browser. The app never uploads them. Press **Конец гонки** (End race) to save a nonempty race to IndexedDB, even after a timed finish. Wait for the local save confirmation before closing the tab. If storage is unavailable, download the unsaved races from the footer.
 
-Timing runs locally. The archive API runs on Cloud.ru Container Apps. Press **Конец гонки** (End race) to put the completed race into the local queue and submit it in one request. Each finish includes the browser ID, settings, pauses, names, transponder IDs, crossings, lap times and standings. Practice crossings and raw HID logs stay local. If the server is down, continue timing and exporting results. Retry from the footer or finish another race in the same browser. If browser storage is unavailable, keep the tab open until the upload is acknowledged.
+Open **Все заезды** (All races) to view results and crossings without signing in. Filter by date, start mode, name or transponder. CSV includes all pages of the filtered section. Displayed times are local. CSV timestamps use UTC and durations are in milliseconds.
 
-The **Все заезды** link next to the ID opens the archive in a new tab. After signing in, use **Браузеры** to name any browser that has submitted a race. The name follows its ID across all races. Clear the field to remove a name.
+Choose **Скачать архив** to download all races as JSON. Use **Импорт из JSON** to restore them in another profile or on another machine. Import skips existing race IDs. Clearing site data or closing a private session can erase the local archive. Keep backups.
 
-The archive supports date, start mode, browser name or ID, driver and transponder filters, race details and CSV downloads. Choose **Без тестовых** to exclude example races from statistics and exports. Displayed times use the administrator's timezone. CSV timestamps are in UTC and durations are in milliseconds.
+When upgrading, finish any race and close old tabs. The new version retains queued races in the same profile. To bring in older races stored only on the retired service, use a local backup.
 
 ## Run locally
 
-Local files work for timing without uploading anything to production.
-
-1. Open `index.html` in a supported browser.
+1. Open `index.html` from a full checkout in a supported browser.
 2. Click connect and select your CP2110 device in the browser dialog.
 3. Start race tracking and pass cars through the loop/frame.
 
-For a separate local archive run `make setup` and `make local`, then visit the [loopback site](http://127.0.0.1:8791/). See [operations and backups](docs/OPERATIONS.md) (in Russian).
+You can also run `make setup` and `make local` to serve the static files from the [loopback site](http://127.0.0.1:8791/). The hosted site, local preview and local files can use different storage. See [testing and backups](docs/OPERATIONS.md) (in Russian).
 
 ## Project structure
 
 - `index.html` - timing, decoder and local reports.
-- `archive.js`, `api-config.js` - browser ID, finish queue and API location.
-- `admin/` - static admin client hosted on GitHub Pages.
-- `server/`, `Dockerfile`, `ops/` - backend, database and deployment tools.
-- `screenshot.png` - interface screenshot used in this README.
-- `docs/` - device photos used in this README.
+- `local-archive.js` - IndexedDB storage, JSON import and export.
+- `admin/` - local archive viewer.
+- `server/`, `ops/` - legacy archive recovery and development tools.
+- `docs/` - documentation and device photos.
 
 ## Notes
 
