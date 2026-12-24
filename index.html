@@ -77,7 +77,7 @@
       text-transform: uppercase; letter-spacing: 0.3px;
     }
 
-    select, input[type="number"] {
+    select, input[type="number"], #raceName {
       appearance: none; background: var(--surface2); border: 1px solid var(--border);
       border-radius: 8px; color: var(--text); padding: 10px 14px;
       font-size: 14px; font-family: var(--mono); outline: none;
@@ -86,7 +86,7 @@
     select:focus, input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
     select { cursor: pointer; padding-right: 32px; }
 
-    button {
+    button, .data-link {
       display: inline-flex; align-items: center; justify-content: center;
       gap: 8px; padding: 10px 20px; border: none; border-radius: 8px;
       font-size: 14px; font-weight: 600; font-family: var(--font);
@@ -295,6 +295,18 @@
       background: var(--surface); border: 1px solid var(--border);
       border-radius: var(--radius); padding: 20px; margin-bottom: 16px;
     }
+    .race-heading { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
+    .race-heading .card-title { margin: 0; }
+    #raceTitle { font-size: 20px; line-height: 1.3; overflow-wrap: anywhere; }
+    .data-link { margin-left: auto; color: var(--text); text-decoration: none; padding: 9px 15px; }
+    .data-link svg { color: #a99eff; }
+    .race-settings .controls { align-items: flex-start; }
+    .race-settings select, .race-settings input { font-family: var(--font); height: 40px; }
+    .race-name { flex: 1 1 210px; text-align: left; min-width: 0; }
+    .race-name[hidden] { display: none; }
+    .race-name #raceName { min-width: 0; width: 100%; height: 45px; font: 16px var(--font); }
+    #raceName[aria-invalid="true"] { border-color: var(--red); }
+    #raceNameError { color: #ff9b96; font-size: 13px; }
     .race-header {
       display: flex; align-items: center; justify-content: space-between;
       gap: 16px; flex-wrap: wrap;
@@ -307,7 +319,8 @@
     .race-timer.stopped { color: var(--red); }
     .race-timer.paused { color: var(--yellow); animation: blink-pause 1s step-end infinite; }
     @keyframes blink-pause { 50% { opacity: 0.4; } }
-    .race-controls { display: flex; gap: 10px; align-items: center; }
+    .race-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .race-name:not([hidden]) + .race-controls { align-self: flex-end; }
     .btn-start {
       background: var(--green-dim); color: var(--green);
       border: 1px solid rgba(0, 230, 118, 0.25);
@@ -334,7 +347,7 @@
     .race-status-label.finished { color: var(--red); }
     .race-status-label.idle { color: var(--text-dim); }
 
-    .race-results { margin-top: 20px; }
+    .race-results { margin-top: 20px; overflow-x: auto; }
     .race-results table { width: 100%; border-collapse: collapse; }
     .race-results th {
       text-align: left; padding: 10px 12px; font-size: 11px; font-weight: 700;
@@ -406,6 +419,15 @@
     }
     .countdown-cancel:hover { background: rgba(255,82,82,0.25); }
 
+    @media (max-width: 740px) {
+      .race-header { flex-direction: column; align-items: stretch; text-align: center; }
+      .race-controls { justify-content: center; }
+      .race-name { flex: none; }
+      .race-name:not([hidden]) + .race-controls { align-self: stretch; }
+      #raceStartBtn { width: 100%; }
+      .race-heading { gap: 10px; }
+      #raceTitle { font-size: 17px; }
+    }
     @media (max-width: 600px) {
       .app { padding: 16px 12px; }
       header { flex-direction: column; align-items: flex-start; }
@@ -415,8 +437,6 @@
       .stats-grid { grid-template-columns: repeat(2, 1fr); }
       .toast-container { left: 12px; right: 12px; max-width: none; }
       .race-timer { font-size: 32px; min-width: auto; }
-      .race-header { flex-direction: column; align-items: stretch; text-align: center; }
-      .race-controls { justify-content: center; }
     }
     @media (max-width: 460px) {
       .app-footer { padding-inline: 0; }
@@ -495,7 +515,17 @@
     </div>
 
     <div class="race-panel" id="racePanel">
-      <div class="card-title">Гонка</div>
+      <div class="race-heading">
+        <div class="card-title">Гонка</div>
+        <strong id="raceTitle" hidden></strong>
+        <a class="btn-secondary data-link" id="raceData" href="admin/" target="_blank" rel="noopener noreferrer"
+           title="Открыть текущий заезд и статистику в новой вкладке">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M3 15V9M9 15V3M15 15V6"/>
+          </svg>
+          Данные
+        </a>
+      </div>
       <div class="race-settings" id="raceSettings">
         <div class="controls" style="margin-bottom:16px;">
           <div class="field">
@@ -516,6 +546,12 @@
         <div>
           <div class="race-timer" id="raceTimer">00:00.000</div>
           <div class="race-status-label idle" id="raceStatusLabel">Ожидание старта</div>
+        </div>
+        <div class="field race-name" id="raceNameField">
+          <label for="raceName">Название заезда</label>
+          <input id="raceName" type="text" required maxlength="120" autocomplete="off"
+                 placeholder="Например, Квалификация" aria-describedby="raceNameError">
+          <span id="raceNameError" role="alert" hidden>Введите название заезда</span>
         </div>
         <div class="race-controls">
           <button class="btn-start" id="raceStartBtn" onclick="startRace()">
@@ -612,9 +648,11 @@
     </div>
   </div>
 
-<script src="local-archive.js"></script>
+<script src="local-archive.js?v=2"></script>
 <script>
-if (location.protocol === 'file:') document.querySelector('.archive-link').href = 'admin/index.html';
+if (location.protocol === 'file:') {
+  for (const link of document.querySelectorAll('a[href="admin/"]')) link.href = 'admin/index.html';
+}
 // ── Constants ──
 const CP2110_VID = 0x10C4;
 const CP2110_PID = 0x86B9;
@@ -675,7 +713,7 @@ const passingsTable = $('passingsTable');
 const emptyState = $('emptyState');
 
 // ── Settings persistence ──
-const SETTINGS_KEYS = ['baudRate', 'dataBits', 'parity', 'minLapTime', 'raceMode', 'raceDuration'];
+const SETTINGS_KEYS = ['baudRate', 'dataBits', 'parity', 'minLapTime', 'raceMode', 'raceDuration', 'raceName'];
 function loadSettings() {
   const saved = readLocal('vrSettings');
   SETTINGS_KEYS.forEach(key => {
@@ -691,6 +729,14 @@ loadSettings();
 onRaceModeChange();
 SETTINGS_KEYS.forEach(key => {
   $(key).addEventListener('change', saveSettings);
+});
+$('raceName').addEventListener('input', () => {
+  $('raceName').removeAttribute('aria-invalid');
+  $('raceNameError').hidden = true;
+  saveSettings();
+});
+$('raceName').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.isComposing && !e.repeat) startRace();
 });
 $('raceDuration').addEventListener('input', () => {
   if (!isStaggeredMode()) {
@@ -1281,6 +1327,7 @@ function applyRenamedName(tid, name) {
     }
   });
   if (Object.keys(raceLapData).length > 0) renderRaceResults();
+  publishRace();
 }
 
 function showRegistrationModal(transponder, opts = {}) {
@@ -1425,6 +1472,7 @@ function commitPassing(transponder, rawLine, ts, decoderTimerMs, now = new Date(
       decoder_ms: decoderTimerMs, status, minimum_ms: Math.round(getMinLapMs()),
       lap_ms: status === 'lap' ? laps[laps.length - 1] : null,
     });
+    publishRace();
   }
 }
 
@@ -1515,11 +1563,54 @@ function getRaceElapsed() {
   return now - raceStartTime - racePausedTotal;
 }
 
-let countdownCancelled = false;
+// Only the current standings cross tabs. Raw lap histories stay with the timer until finish.
+function publishRace() {
+  if (!raceActive || !window.raceArchive?.channel) return;
+  const entries = getRaceSortedEntries();
+  const finished = entries.length > 0 && entries.every(e => e.driverFinished);
+  raceArchive.notify('live', {
+    id: raceArchiveData.id, name: raceArchiveData.name, mode: raceArchiveData.mode,
+    started_at: raceStartTime, paused: racePaused, elapsed: getRaceElapsed(), sampled: Date.now(),
+    status: racePaused ? 'Пауза' : finished ? 'Все участники финишировали'
+      : massTimeExpired ? 'Последний круг' : 'Гонка идёт',
+    passings: raceArchiveData.passings.length,
+    standings: entries.map(e => ({
+      position: e.pos, name: e.name, tid: e.tid, laps: e.lapsCount,
+      last_ms: e.laps[e.laps.length - 1] ?? null, best_ms: e.bestLap,
+      avg_ms: e.avgLap, best3_ms: e.best3, total_ms: e.totalTime,
+      finished: e.driverFinished, status: getDriverStatus(raceLapData[e.tid]),
+    })),
+  });
+}
+
+function clearLiveRace() {
+  if (raceArchiveData) window.raceArchive?.notify('end', {id: raceArchiveData.id});
+}
+
+window.raceArchive?.channel?.addEventListener('message', event => {
+  if (event.data?.type === 'request-live') publishRace();
+});
+window.addEventListener('pagehide', clearLiveRace);
+window.addEventListener('pageshow', publishRace);
+
+function readRaceName() {
+  const field = $('raceName');
+  const name = field.value.trim();
+  if (!name) {
+    field.setAttribute('aria-invalid', 'true');
+    $('raceNameError').hidden = false;
+    field.focus();
+    return '';
+  }
+  field.value = name;
+  saveSettings();
+  return name;
+}
 
 function startRace() {
+  if (raceActive || raceFinished || $('raceStartBtn').disabled || !readRaceName()) return;
   $('raceStartBtn').disabled = true;
-  countdownCancelled = false;
+  $('raceName').readOnly = true;
 
   const overlay = document.createElement('div');
   overlay.className = 'countdown-overlay';
@@ -1539,7 +1630,7 @@ function startRace() {
   document.body.appendChild(overlay);
 
   overlay.querySelector('#cdCancel').onclick = () => {
-    countdownCancelled = true;
+    $('raceName').readOnly = false;
     overlay.remove();
     $('raceStartBtn').disabled = false;
     showToast('Старт отменён', 'warning');
@@ -1560,14 +1651,14 @@ async function runCountdown(overlay) {
 
   // 5 → 1: light up red lights one by one with beep
   for (let i = 5; i >= 1; i--) {
-    if (countdownCancelled) return;
+    if (!overlay.isConnected) return;
     numEl.textContent = i;
     lights[5 - i].classList.add('red');
     playBeep(440, 120);
     await sleep(1000);
   }
 
-  if (countdownCancelled) return;
+  if (!overlay.isConnected) return;
 
   // All green + GO
   lights.forEach(l => { l.classList.remove('red'); l.classList.add('green'); });
@@ -1577,13 +1668,20 @@ async function runCountdown(overlay) {
 
   // Remove overlay after a short delay
   await sleep(600);
+  if (!overlay.isConnected) return;
   overlay.remove();
-
-  if (countdownCancelled) return;
   launchRace();
 }
 
 function launchRace() {
+  if (raceActive || raceFinished) return;
+  const name = readRaceName();
+  $('raceName').readOnly = false;
+  $('raceStartBtn').disabled = false;
+  if (!name) return;
+  $('raceNameField').hidden = true;
+  $('raceTitle').textContent = name;
+  $('raceTitle').hidden = false;
   raceActive = true;
   racePaused = false;
   raceFinished = false;
@@ -1593,13 +1691,13 @@ function launchRace() {
   racePauseStart = null;
   raceLapData = {};
   raceArchiveData = {
+    name, id: window.raceArchive?.raceId(),
     started_at: raceStartTime, start_decoder_ms: raceStartDecoderTime,
     mode: $('raceMode').value, limit_ms: Math.round(getRaceDurationMs()),
     minimum_ms: Math.round(getMinLapMs()), pauses: [], passings: [],
   };
 
   $('raceStartBtn').style.display = 'none';
-  $('raceStartBtn').disabled = false;
   $('raceSettings').style.display = 'none';
   const staggered = isStaggeredMode();
   const timed = hasTimedRace();
@@ -1615,6 +1713,7 @@ function launchRace() {
   $('raceResultsBody').innerHTML = '';
   $('thStatus').style.display = timed ? '' : 'none';
 
+  publishRace();
   const timerEl = $('raceTimer');
   timerEl.classList.remove('stopped');
   timerEl.classList.remove('paused');
@@ -1658,6 +1757,7 @@ function pauseRace() {
 
   showToast('Гонка на паузе', 'warning');
   appendRaw('RACE', 'Pause');
+  publishRace();
 }
 
 function endPause(now) {
@@ -1681,6 +1781,7 @@ function resumeRace() {
 
   showToast('Гонка продолжается!', 'success');
   appendRaw('RACE', 'Resume');
+  publishRace();
 }
 
 function stopRace() {
@@ -1715,6 +1816,7 @@ function stopRace() {
   appendRaw('RACE', `Finish — ${formatRaceTime(elapsed)}`);
 
   // The archive owns this completed run. Reset/clear cannot affect an in-progress save.
+  clearLiveRace();
   const snapshot = raceArchiveData;
   raceArchiveData = null;
   snapshot.ended_at = end;
@@ -1733,6 +1835,10 @@ function stopRace() {
 }
 
 function resetRace() {
+  clearLiveRace();
+  $('raceNameField').hidden = false;
+  $('raceTitle').hidden = true;
+  $('raceTitle').textContent = '';
   raceArchiveData = null;
   raceActive = false;
   racePaused = false;
@@ -1845,6 +1951,7 @@ function checkTimedFinish() {
     const elapsed = getRaceElapsed();
     if (elapsed >= durationMs) {
       massTimeExpired = true;
+      publishRace();
       // Mark all existing drivers as timeExpired (last lap mode)
       Object.entries(raceLapData).forEach(([tid, data]) => {
         if (!data.driverFinished) {
@@ -1985,7 +2092,7 @@ function generateReport() {
   const maxLaps = Math.max(...entries.map(e => e.lapsCount), 0);
 
   let html = `<!DOCTYPE html><html lang="ru"><head><meta charset="UTF-8">
-<title>Virage Race — Отчёт ${date}</title>
+<title>Virage Race — ${esc($('raceTitle').textContent)} · ${date}</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: 'Segoe UI', Arial, sans-serif; padding: 40px; color: #1a1a1a; max-width: 1100px; margin: 0 auto; }
@@ -2022,7 +2129,7 @@ function generateReport() {
     &#128424; Печать
   </button>
 </div>
-<h1>Virage Race — Результаты гонки</h1>
+<h1>Virage Race — ${esc($('raceTitle').textContent)}</h1>
 <p class="meta">${date} &nbsp;|&nbsp; ${time} &nbsp;|&nbsp; ${isStaggeredMode() ? 'Раздельный старт (' + $('raceDuration').value + ' мин)' : (getRaceDurationMs() > 0 ? 'Массовый старт (' + $('raceDuration').value + ' мин)' : 'Массовый старт')} &nbsp;|&nbsp; Время: ${esc(raceTime)} &nbsp;|&nbsp; Участников: ${entries.length}</p>
 
 <h2>Итоговая таблица</h2>
@@ -2111,7 +2218,7 @@ function exportRaceExcel() {
   // Sheet 1: Summary
   xml += '<Worksheet ss:Name="Результаты">\n<Table>\n';
   // Title row
-  xml += `<Row><Cell ss:StyleID="Title"><Data ss:Type="String">Virage Race — ${date} — ${raceTime}</Data></Cell></Row>\n`;
+  xml += `<Row><Cell ss:StyleID="Title"><Data ss:Type="String">Virage Race — ${esc($('raceTitle').textContent)} — ${date} — ${raceTime}</Data></Cell></Row>\n`;
   xml += '<Row></Row>\n';
   // Header
   xml += '<Row>';
@@ -2123,7 +2230,7 @@ function exportRaceExcel() {
   entries.forEach(e => {
     xml += '<Row>';
     xml += `<Cell><Data ss:Type="Number">${e.pos}</Data></Cell>`;
-    xml += `<Cell><Data ss:Type="String">${e.name}</Data></Cell>`;
+    xml += `<Cell><Data ss:Type="String">${esc(e.name)}</Data></Cell>`;
     xml += `<Cell><Data ss:Type="String">${e.tid}</Data></Cell>`;
     xml += `<Cell><Data ss:Type="Number">${e.lapsCount}</Data></Cell>`;
     xml += `<Cell${e.bestLap !== null ? ' ss:StyleID="Best"' : ''}><Data ss:Type="String">${e.bestLap !== null ? formatRaceTime(e.bestLap) : '—'}</Data></Cell>`;
@@ -2151,7 +2258,7 @@ function exportRaceExcel() {
       }
     }
     xml += '<Row>';
-    xml += `<Cell><Data ss:Type="String">${e.name}</Data></Cell>`;
+    xml += `<Cell><Data ss:Type="String">${esc(e.name)}</Data></Cell>`;
     for (let i = 0; i < maxLaps; i++) {
       if (i < e.laps.length) {
         const isBest = e.laps[i] === e.bestLap;

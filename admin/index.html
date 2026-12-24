@@ -6,11 +6,11 @@
   <meta name="robots" content="noindex,nofollow">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'">
-  <title>Архив заездов · Virage Race</title>
+  <title>Данные заездов · Virage Race</title>
   <link rel="icon" href="../logo.png">
-  <link rel="stylesheet" href="admin.css?v=local1">
-  <script src="../local-archive.js" defer></script>
-  <script src="admin.js?v=local1" defer></script>
+  <link rel="stylesheet" href="admin.css?v=2.1">
+  <script src="../local-archive.js?v=2" defer></script>
+  <script src="admin.js?v=2.1" defer></script>
 </head>
 <body>
   <main>
@@ -19,6 +19,7 @@
       <a href="../" id="back">К хронометражу →</a>
     </header>
     <noscript>Включите JavaScript, чтобы открыть локальный архив.</noscript>
+    <section id="live" aria-label="Текущие заезды" hidden></section>
     <section id="dashboard">
       <div class="row title"><h1>Архив заездов</h1><small id="timezone"></small></div>
       <div class="row backup">
@@ -31,6 +32,8 @@
       </div>
       <p id="backupStatus" role="status"></p>
       <form id="filters" class="panel">
+        <label>Название заезда<input id="raceName" maxlength="120" list="raceNames" placeholder="Все заезды" autocomplete="off"></label>
+        <datalist id="raceNames"></datalist>
         <label>С даты<input type="date" id="from"></label>
         <label>По дату<input type="date" id="to"></label>
         <label>Режим старта<select id="mode">

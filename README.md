@@ -41,9 +41,11 @@ Single-page WebHID app for reading RC transponder passings from CP2110-based dec
 - [Live timing](https://krestnikov.org/virage-race/)
 - [Local race archive](https://krestnikov.org/virage-race/admin/)
 
+Enter a race name next to **Старт** (Start) and press Start or Enter. The browser remembers the name. Reusing a name creates a separate record each time. Open **Данные** (Data) in another tab to follow the timer, standings and laps in the same browser profile. The archive updates automatically after a race is saved.
+
 Timing, names and race records stay in the browser. The app never uploads them. Press **Конец гонки** (End race) to save a nonempty race to IndexedDB, even after a timed finish. Wait for the local save confirmation before closing the tab. If storage is unavailable, download the unsaved races from the footer.
 
-Open **Все заезды** (All races) to view results and crossings without signing in. Filter by date, start mode, name or transponder. CSV includes all pages of the filtered section. Displayed times are local. CSV timestamps use UTC and durations are in milliseconds.
+Open **Все заезды** (All races) to view results and crossings without signing in. Filter by race name, date, start mode, driver or transponder. Older records appear as **Без названия** (Untitled). CSV includes all pages of the filtered section. Displayed times are local. CSV timestamps use UTC and durations are in milliseconds.
 
 Choose **Скачать архив** to download all races as JSON. Use **Импорт из JSON** to restore them in another profile or on another machine. Import skips existing race IDs. Clearing site data or closing a private session can erase the local archive. Keep backups.
 

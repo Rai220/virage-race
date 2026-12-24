@@ -5,6 +5,15 @@ window.raceArchive = (() => {
   const fallback = document.getElementById('savePending');
   const unsaved = [];
   let blocked = false;
+  let channel;
+  try {
+    channel = new BroadcastChannel('virage-race-updates');
+  } catch { /* Keep timing and storage available when cross-tab messaging is blocked. */ }
+
+  function notify(type, fields = {}) {
+    try { channel?.postMessage({type, ...fields}); }
+    catch { /* An unavailable viewer must never interrupt timing. */ }
+  }
 
   function show(text, warning = false) {
     if (!status) return;
@@ -83,12 +92,13 @@ window.raceArchive = (() => {
 
   async function finish(race) {
     if (!race.passings.length) return;
-    race.id = raceId();
+    race.id ??= raceId();
     unsaved.push(race);
     if (blocked) warnUnsaved();
     else show('Сохраняем заезд в браузере…');
     try {
       await transaction('readwrite', store => store.add(race));
+      notify('archive-changed');
       unsaved.splice(unsaved.indexOf(race), 1);
       if (!unsaved.length) {
         fallback.hidden = true;
@@ -122,8 +132,9 @@ window.raceArchive = (() => {
         };
       }
     });
+    if (added) notify('archive-changed');
     return added;
   }
 
-  return {finish, all, download, merge};
+  return {finish, all, download, merge, raceId, channel, notify};
 })();

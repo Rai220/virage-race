@@ -46,7 +46,7 @@ label { color: var(--dim); display: block; font-size: 13px; font-weight: 500; mi
 #notice { margin-top: 16px; font-size: 14px; color: var(--dim); }
 #notice.error, .error { color: #ff9b96; }
 .title { margin: 26px 0 20px; }
-#filters { padding: 18px; display: grid; gap: 12px; grid-template-columns: repeat(3, minmax(145px, 1fr)) 1.2fr auto; align-items: end; }
+#filters { padding: 18px; display: grid; gap: 12px; grid-template-columns: 1.4fr repeat(3, minmax(142px, 1fr)) 1.1fr auto; align-items: end; }
 .actions { gap: 6px; flex-wrap: nowrap; }
 .actions button { flex: 1; }
 #stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-top: 16px; }
@@ -70,6 +70,18 @@ tbody tr:hover { background: #202432; }
 td small { display: block; font-size: 12px; }
 button.link { background: none; border: 0; min-height: 0; padding: 3px 0; color: var(--accent); text-align: left; font-weight: 550; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 button.link:hover:not(:disabled) { background: none; text-decoration: underline; }
+.race-link { text-align: left; }
+.race-link .link { display: block; max-width: 220px; }
+.race-link small { white-space: nowrap; }
+#runTitle, #live h2 { overflow-wrap: anywhere; }
+#live article { padding: 18px 20px 10px; margin-top: 20px; border-top: 2px solid var(--good); }
+#live article.paused { border-top-color: #ffda91; }
+#live .row { margin-bottom: 14px; }
+.live-heading { min-width: 0; flex: 1 1 260px; }
+.live-state { display: block; font-weight: 600; color: var(--good); margin-bottom: 4px; }
+.paused .live-state { color: #ffda91; }
+.live-clock { font: 700 clamp(24px, 3vw, 34px)/1.2 var(--mono); }
+#live p { color: var(--dim); margin: 14px 0; }
 .pager { justify-content: flex-end; margin: 14px 0 6px; }
 .pager button { min-height: 34px; padding: 6px 12px; font-size: 13px; }
 .empty { padding: 56px 12px; text-align: center; color: var(--dim); }
@@ -101,7 +113,8 @@ dialog .title { background: var(--panel); padding: 16px 0; border-bottom: 1px so
   input, select { padding: 9px 6px; font-size: 16px; }
   .metric { padding: 10px; }
   .metric span { font-size: 12px; }
-  .results, dialog { padding: 12px; }
+  .results, dialog, #live article { padding: 12px; }
+  #filters label:first-child { grid-column: 1/-1; }
   .toolbar nav { width: 100%; gap: 2px; display: grid; grid-template-columns: 1fr 1fr; }
   .tools { width: 100%; }
   nav button { padding-inline: 5px; font-size: 13px; flex: 1; }
@@ -120,6 +133,8 @@ dialog .title { background: var(--panel); padding: 16px 0; border-bottom: 1px so
   td:first-child, td[data-label="Участник"], td[data-label="Участник при проезде"],
   td[data-label="Первое место"], td[data-label="Время проезда"] { grid-column: span 2; }
   td[data-label="Место"], td[data-label="№"] { grid-column: auto; }
+  .race-link .link { max-width: 100%; white-space: normal; }
+  .race-link small { font-size: 11px; }
   td .link { padding: 0; white-space: normal; overflow-wrap: anywhere; }
   #run .row.run-tools .row { flex-wrap: wrap; }
 }

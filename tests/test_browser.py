@@ -86,6 +86,8 @@ def packet(page, tid, tick):
 
 
 def race(page, name="Аня"):
+    if not page.locator("#raceName").input_value().strip():
+        page.locator("#raceName").fill("Тренировка")
     page.evaluate(
         """name => {
         transponderNames['123'] = name; saveTransponderNames();
@@ -151,6 +153,7 @@ def test_old_pending_race_migrates_and_other_profile_is_empty(running, chromium)
     assert page.evaluate("raceArchive.all()") == [old]
     page.goto(URL + "admin/")
     expect(page.locator("#rows")).to_contain_text("До обновления")
+    expect(page.locator("#rows")).to_contain_text("Без названия")
     isolated = chromium.new_context()
     other = isolated.new_page()
     other.goto(URL + "admin/")
@@ -162,6 +165,7 @@ def test_pause_unknown_driver_and_no_practice(running):
     page = running
     page.evaluate("transponderNames['75']='Лев'")
     packet(page, 75, 100)
+    page.locator("#raceName").fill("Заезд")
     page.evaluate("launchRace()")
     packet(page, 77, 3300)
     packet(page, 77, 6400)
@@ -223,6 +227,7 @@ def test_local_archive_and_csv(running, tmp_path):
 @pytest.mark.parametrize("mode", ["staggered", "mass"])
 def test_timed_finish(running, mode):
     page = running
+    page.locator("#raceName").fill("Квалификация")
     page.locator("#raceMode").select_option(mode)
     page.locator("#raceDuration").fill("1")
     page.evaluate("""() => {
@@ -254,6 +259,7 @@ def test_timed_finish(running, mode):
 
 def test_archive_link_keeps_race_open(running):
     page = running
+    page.locator("#raceName").fill("Заезд")
     page.evaluate("launchRace()")
     link = page.get_by_role("link", name="Все заезды")
     with page.context.expect_page() as opened:
@@ -320,6 +326,7 @@ def test_decoder_controls_and_back_to_back_races(running):
     page.locator("#connectBtn").click()
     expect(page.locator("#statusText")).to_have_text("Подключено")
     assert page.evaluate("hidDevice.reports.map(r=>r[0])") == [0x50, 0x41]
+    page.locator("#raceName").fill("Финал")
     page.locator("#raceDuration").fill("0")
     page.get_by_role("button", name="Старт").click()
     expect(page.locator("#raceStopBtn")).to_be_visible(timeout=10000)
@@ -349,6 +356,7 @@ def test_import_export_filter_and_pagination(running, tmp_path):
     page.goto(URL + "admin/")
     expect(page.locator("#restore")).to_be_enabled()
     races = [example(1600000000000 + i * 600000, [(77, "Даша"), (78, "Маша")], i) for i in range(32)]
+    races[0]["name"] = "Тренировка"
     archive = tmp_path / "archive.json"
     archive.write_text(json.dumps({"format": "virage-race-v1", "races": races}))
     page.locator("#file").set_input_files(archive)
@@ -391,7 +399,7 @@ def test_from_disk(chromium):
 
 def test_timing_unaffected_if_archive_script_does_not_load(running):
     page = running
-    page.route("**/local-archive.js", lambda route: route.abort())
+    page.route("**/local-archive.js*", lambda route: route.abort())
     page.reload()
     race(page)
     page.locator("#raceStopBtn").click()
@@ -402,3 +410,131 @@ def test_timing_unaffected_if_archive_script_does_not_load(running):
     assert download.value.suggested_filename.endswith(".xls")
     page.locator("#raceResetBtn").click()
     expect(page.locator("#raceStartBtn")).to_be_enabled()
+
+
+def test_required_name_remembered_and_reusable(running):
+    page = running
+    field = page.get_by_label("Название заезда")
+    start = page.locator("#raceStartBtn")
+    for blank in ("", "   "):
+        field.fill(blank)
+        start.click()
+        expect(field).to_be_focused()
+        expect(page.locator("#raceNameError")).to_be_visible()
+        expect(page.locator("#cdCancel")).to_have_count(0)
+        assert not page.evaluate("raceActive")
+    field.fill("  Финал  ")
+    field.press("Enter")
+    expect(page.locator("#cdCancel")).to_be_visible()
+    page.locator("#cdCancel").click()
+    expect(field).to_be_editable()
+    expect(field).to_have_value("Финал")
+    page.reload()
+    expect(field).to_have_value("Финал")
+    race(page)
+    expect(page.locator("#raceTitle")).to_have_text("Финал")
+    page.locator("#raceStopBtn").click()
+    (first,) = saved(page)
+    assert first["name"] == "Финал"
+    page.locator("#raceResetBtn").click()
+    expect(field).to_have_value("Финал")
+    page.evaluate("launchRace()")
+    packet(page, 123, 21000)
+    packet(page, 123, 24500)
+    page.locator("#raceStopBtn").click()
+    runs = saved(page)
+    assert len({r["id"] for r in runs}) == 2
+    assert {r["name"] for r in runs} == {"Финал"}
+    page.reload()
+    expect(field).to_have_value("Финал")
+    field.fill("Кубок")
+    page.reload()
+    expect(field).to_have_value("Кубок")
+    assert page.evaluate("raceArchive.all()") == runs
+
+
+def test_live_standings_and_named_history_across_tabs(running):
+    page = running
+    page.locator("#raceName").fill("Кубок · Финал")
+    race(page)
+    with page.context.expect_page() as popup:
+        page.get_by_role("link", name="Данные", exact=True).click()
+    viewer = popup.value
+    live = viewer.locator("#live")
+    expect(live.locator("h2")).to_have_text("Кубок · Финал")
+    expect(live).to_contain_text("Аня")
+    expect(live).to_contain_text("00:10.800")
+    expect(viewer.locator("#stats strong").first).to_have_text("0")
+    assert page.evaluate("raceActive")
+    page.context.set_offline(True)
+    page.locator("#racePauseBtn").click()
+    expect(live.locator(".live-state")).to_have_text("Пауза")
+    clock = live.locator(".live-clock").inner_text()
+    packet(page, 123, 21000)
+    expect(live).to_contain_text("Проездов 5")
+    expect(live.locator(".live-clock")).to_have_text(clock)
+    page.locator("#raceResumeBtn").click()
+    expect(live.locator(".live-state")).to_have_text("Гонка идёт")
+    packet(page, 123, 25500)
+    expect(live).to_contain_text("Проездов 6")
+    expect(live.locator(".live-clock")).not_to_have_text(clock)
+    page.locator("#raceStopBtn").click()
+    saved(page)
+    expect(live).to_be_hidden()
+    expect(viewer.locator("#stats strong").first).to_have_text("1")
+    expect(viewer.locator("#rows")).to_contain_text("Кубок · Финал")
+    viewer.locator("#raceName").fill("ФИНАЛ")
+    viewer.locator("[data-tab=results]").click()
+    expect(viewer.locator("#rows tbody tr")).to_have_count(1)
+    page.locator("#raceResetBtn").click()
+    page.locator("#raceName").fill("Кубок · Отбор")
+    page.evaluate("launchRace()")
+    expect(live.locator("h2")).to_have_text("Кубок · Отбор")
+    expect(live).to_contain_text("Ожидание проездов")
+    packet(page, 123, 31000)
+    packet(page, 123, 34000)
+    expect(live).to_contain_text("00:03.000")
+    page.locator("#raceStopBtn").click()
+    saved(page)
+    expect(live).to_be_hidden()
+    expect(viewer.locator("#raceName")).to_have_value("ФИНАЛ")
+    expect(viewer.locator("#rows tbody tr")).to_have_count(1)
+    expect(viewer.locator("#rows")).to_contain_text("Кубок · Финал")
+    viewer.locator("#clear").click()
+    expect(viewer.locator("#rows tbody tr")).to_have_count(2)
+    expect(viewer.locator("#rows")).to_contain_text("Кубок · Отбор")
+    expect(viewer.locator("#stats strong").first).to_have_text("2")
+    viewer.locator("#rows .race-link button").first.click()
+    expect(viewer.locator("#runTitle")).to_contain_text("Кубок · Отбор")
+    expect(viewer.locator("#run")).to_contain_text("00:03.000")
+
+
+def test_name_in_reports_and_downloads(running):
+    from xml.etree import ElementTree
+
+    page = running
+    title = '=1+1, "А & Б" <b>Финал</b>'
+    page.locator("#raceName").fill(title)
+    race(page)
+    page.locator("#raceStopBtn").click()
+    saved(page)
+    with page.expect_popup() as popup:
+        page.locator("#raceReportBtn").click()
+    expect(popup.value.locator("h1")).to_contain_text(title)
+    expect(popup.value.locator("h1 b")).to_have_count(0)
+    popup.value.close()
+    with page.expect_download() as xls:
+        page.locator("#raceExcelBtn").click()
+    assert title in "".join(ElementTree.parse(xls.value.path()).getroot().itertext())
+    page.goto(URL + "admin/")
+    expect(page.locator("#rows")).to_contain_text(title)
+    for section in ("races", "results", "passings"):
+        page.locator(f"[data-tab={section}]").click()
+        expect(page.locator("#rows")).to_contain_text(title)
+        with page.expect_download() as csv:
+            page.locator("#csv").click()
+        content = csv.value.path().read_text()
+        assert "race_name" in content and "'=1+1" in content
+    with page.expect_download() as backup:
+        page.locator("#backup").click()
+    assert json.loads(backup.value.path().read_text())["races"][0]["name"] == title

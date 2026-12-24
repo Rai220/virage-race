@@ -2,6 +2,7 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const SIZE = 30;
+  const raceName = race => race.name?.trim() || 'Без названия';
   const statuses = { start: 'Старт', lap: 'Круг', paused: 'Пауза', finished: 'После финиша', late: 'Время вышло', short: 'Короткий круг' };
   const mode = value => value === 'staggered' ? 'Раздельный' : 'Массовый';
   const pad = (n, width = 2) => String(n).padStart(width, '0');
@@ -65,7 +66,10 @@
   }
 
   function readFilters() {
-    const values = {mode: $('mode').value, driver: $('driver').value.trim().toLowerCase()};
+    const values = {
+      mode: $('mode').value, driver: $('driver').value.trim().toLowerCase(),
+      name: $('raceName').value.trim().toLowerCase(),
+    };
     if ($('from').value) values.from = new Date($('from').value + 'T00:00:00').getTime();
     if ($('to').value) {
       const end = new Date($('to').value + 'T00:00:00');
@@ -86,7 +90,13 @@
       $('stats').replaceChildren(metric(s.races, 'Заездов'), metric(s.drivers, 'Чипов'),
         metric(s.passings, 'Проездов'), metric(s.laps, 'Кругов'), metric(time(s.best_ms), 'Лучший круг'));
     }
-    const raceLink = r => button(date(r.started_at), () => openRace(r.race_id));
+    const raceLink = r => {
+      const wrap = node('div', null, 'race-link');
+      const link = button(r.race_name, () => openRace(r.race_id));
+      link.title = r.race_name + ' · ' + date(r.started_at);
+      wrap.append(link, node('small', date(r.started_at)));
+      return wrap;
+    };
     if (!data.rows.length) {
       const empty = node('div', null, 'empty');
       const filtered = Object.values(filters).some(Boolean);
@@ -95,9 +105,9 @@
       $('rows').replaceChildren(empty);
     } else if (tab === 'races') {
       $('rows').replaceChildren(table(
-        ['Старт', 'Режим', 'Время', 'Чипов', 'Проездов', 'Лучший круг', 'Первое место'],
+        ['Заезд', 'Режим', 'Время', 'Чипов', 'Проездов', 'Кругов', 'Лучший круг', 'Первое место'],
         data.rows.map(r => [raceLink(r), mode(r.mode), time(r.elapsed_ms),
-          r.drivers, r.passings, node('span', time(r.best_ms), 'fast'), r.winner ? r.winner + ' · ' + r.winner_laps : '—'])));
+          r.drivers, r.passings, r.laps, node('span', time(r.best_ms), 'fast'), r.winner ? r.winner + ' · ' + r.winner_laps : '—'])));
     } else if (tab === 'results') {
       $('rows').replaceChildren(table(
         ['Заезд', 'Место', 'Участник', 'Чип', 'Круги', 'Лучший', 'Средний', '3 подряд', 'Общее'],
@@ -129,6 +139,7 @@
     const timestamp = t => integer(t) && t >= 0 && t <= 8640000000000000;
     const driver = r => integer(r.tid) && typeof r.name === 'string';
     return typeof race.id === 'string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(race.id)
+      && (race.name == null || (typeof race.name === 'string' && race.name.length <= 120))
       && ['mass', 'staggered'].includes(race.mode)
       && timestamp(race.started_at) && timestamp(race.ended_at)
       && [race.elapsed_ms, race.minimum_ms, race.limit_ms, race.start_decoder_ms].every(integer)
@@ -185,7 +196,9 @@
     const {from, until, mode, driver: query} = filters;
     for (const race of races.values()) {
       if (race.started_at < from || race.started_at >= until || (mode && mode !== race.mode)) continue;
-      const base = {race_id: race.id, started_at: race.started_at, mode: race.mode};
+      const name = raceName(race);
+      if (filters.name && !name.toLowerCase().includes(filters.name)) continue;
+      const base = {race_id: race.id, race_name: name, started_at: race.started_at, mode: race.mode};
       const names = new Map(race.results.map(r => [r.tid, r.name]));
       const summary = counters();
       const matched = new Set();
@@ -233,15 +246,17 @@
     render({stats, rows: rows.slice(offset, offset + SIZE), more: offset + SIZE < rows.length});
   }
 
-  async function apply() {
+  async function apply(refresh = false) {
     const current = ++revision;
-    filters = readFilters();
+    if (!refresh) filters = readFilters();
     document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === tab)));
-    $('csv').disabled = true;
-    $('pages').hidden = true;
-    $('rows').replaceChildren();
-    $('stats').replaceChildren();
-    note('notice', 'Открываем локальный архив…');
+    if (!refresh) {
+      $('csv').disabled = true;
+      $('pages').hidden = true;
+      $('rows').replaceChildren();
+      $('stats').replaceChildren();
+      note('notice', 'Открываем локальный архив…');
+    }
     try {
       const data = await raceArchive.all();
       if (current !== revision) return;
@@ -250,9 +265,12 @@
         prepare(race);
         races.set(race.id, race);
       }
+      const names = Array.from(new Set(data.map(raceName)));
+      $('raceNames').replaceChildren(...names.map(name => new Option(name, name)));
       $('backup').disabled = !races.size;
       $('restore').disabled = false;
-      page(0, report());
+      const stats = report();
+      page(refresh && offset < rows.length ? offset : 0, stats);
       note('notice', tab === 'races' && filters.driver ? 'Первое место указано по всему заезду.' : '');
     } catch {
       if (current === revision) note('notice', 'Не удалось открыть архив. Проверьте доступ к хранилищу браузера.', true);
@@ -267,9 +285,76 @@
     b.onclick = () => { tab = b.dataset.tab; apply(); };
   });
 
+  function standings(results, live = false) {
+    return table(['Место','Участник','Чип','Круги','Последний','Лучший','Средний','3 подряд','Общее','Статус'],
+      results.map(r => [
+        r.position, r.name, '#' + r.tid, r.laps, time(r.last_ms), node('span', time(r.best_ms), 'fast'),
+        time(r.avg_ms), time(r.best3_ms), time(r.total_ms), r.finished ? 'Финиш' : live ? (r.status === 'last-lap' ? 'Последний круг' : 'На трассе') : 'Стоп',
+      ]));
+  }
+
+  // Live results are transient. Only committed records contribute to the archive totals.
+  const liveRaces = new Map();
+
+  function endLive(id) {
+    liveRaces.get(id)?.panel.remove();
+    liveRaces.delete(id);
+    $('live').hidden = !liveRaces.size;
+  }
+
+  function tick() {
+    const now = Date.now();
+    for (const [id, {race, clock}] of liveRaces) {
+      const age = Math.max(0, now - race.sampled);
+      if (age > 20000) {
+        endLive(id);
+        continue;
+      }
+      clock.textContent = time(race.elapsed + (race.paused ? 0 : age));
+    }
+  }
+
+  function renderLive(race) {
+    let panel = liveRaces.get(race.id)?.panel;
+    if (!panel) {
+      panel = node('article', null, 'panel');
+      $('live').append(panel);
+    }
+    panel.classList.toggle('paused', race.paused);
+    const header = node('div', null, 'row');
+    const heading = node('div', null, 'live-heading');
+    heading.append(node('span', race.status, 'live-state'), node('h2', race.name),
+      node('small', mode(race.mode) + ' старт · ' + date(race.started_at) + ' · Проездов ' + race.passings));
+    const clock = node('div', null, 'live-clock');
+    header.append(heading, clock);
+    panel.replaceChildren(header, race.standings.length ?
+      standings(race.standings, true) : node('p', 'Ожидание проездов…'));
+    liveRaces.set(race.id, {panel, clock, race});
+    $('live').hidden = false;
+    tick();
+  }
+
+  const requestLive = () => window.raceArchive?.notify('request-live');
+  if (window.raceArchive?.channel) {
+    raceArchive.channel.addEventListener('message', ({data}) => {
+      if (data?.type === 'archive-changed') apply(true);
+      if (data?.type === 'end') endLive(data.id);
+      if (data?.type === 'live') renderLive(data);
+    });
+    requestLive();
+    setInterval(requestLive, 5000);
+    setInterval(tick, 100);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      requestLive();
+      apply(true);
+    }
+  });
+
   function renderRace(race) {
     const start = date(race.started_at);
-    $('runTitle').textContent = 'Заезд · ' + start;
+    $('runTitle').textContent = raceName(race) + ' · ' + start;
     const meta = node('div', null, 'meta');
     const paused = race.pauses.reduce((sum, [a,b]) => sum + b - a, 0);
     for (const [label, value] of [
@@ -281,11 +366,7 @@
       pair.append(node('strong', value));
       meta.append(pair);
     }
-    const order = table(['Место','Участник','Чип','Круги','Последний','Лучший','Средний','3 подряд','Общее','Статус'],
-      race.results.map(r => [
-        r.position, r.name, '#' + r.tid, r.laps, time(r.last_ms), node('span', time(r.best_ms), 'fast'),
-        time(r.avg_ms), time(r.best3_ms), time(r.total_ms), r.finished ? 'Финиш' : 'Стоп',
-      ]));
+    const order = standings(race.results);
     const tools = node('div', null, 'row run-tools');
     const select = node('select');
     select.id = 'driverSelector';
@@ -297,7 +378,7 @@
     const holder = node('div');
     const controls = node('div', null, 'row');
     controls.append(select, button('CSV заезда', () => saveCSV('passings',
-      race.passings.map(p => ({...p, race_id: race.id, started_at: race.started_at,
+      race.passings.map(p => ({...p, race_id: race.id, race_name: raceName(race), started_at: race.started_at,
         mode: race.mode,
         driver: drivers.get(p.tid), signal_name: p.name}))), ''));
     tools.append(node('h3', 'Проезды'), controls);
@@ -337,10 +418,10 @@
     return '"' + prefix + s.replaceAll('"', '""') + '"';
   }
   const specs = {
-    races: ['race_id','started_at','mode','limit_ms','elapsed_ms','drivers','passings','laps','best_ms','winner','winner_laps'],
-    results: ['race_id','started_at','mode','position','tid','driver','laps','best_ms','avg_ms','best3_ms','last_ms','total_ms','finished'],
+    races: ['race_id','race_name','started_at','mode','limit_ms','elapsed_ms','drivers','passings','laps','best_ms','winner','winner_laps'],
+    results: ['race_id','race_name','started_at','mode','position','tid','driver','laps','best_ms','avg_ms','best3_ms','last_ms','total_ms','finished'],
     drivers: ['tid','driver','races','passings','laps','best_ms','avg_ms','first_at','last_at'],
-    passings: ['race_id','started_at','mode','n','at','decoder_ms','tid','driver','signal_name','status','lap_no','lap_ms','minimum_ms'],
+    passings: ['race_id','race_name','started_at','mode','n','at','decoder_ms','tid','driver','signal_name','status','lap_no','lap_ms','minimum_ms'],
   };
   function saveCSV(section, data) {
     const keys = specs[section];
